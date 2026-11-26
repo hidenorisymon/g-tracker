@@ -1071,6 +1071,8 @@
           <div class="field cost"><input type="number" id="setQuetiapineMg" step="0.5" min="0" placeholder="mg"><span class="cur">mg</span></div></div>
         <div class="setrow"><div class="sk">Atomoxetine dose<small>What Atomoxetine logs from Meds (Doc Rowalt, started 2026-11-15). Blank = no mg saved</small></div>
           <div class="field cost"><input type="number" id="setAtomoxetineMg" step="5" min="0" placeholder="mg"><span class="cur">mg</span></div></div>
+        <div class="setrow"><div class="sk">Agomelatine dose<small>What Agomelatine logs from Meds (Doc Rowalt, 2026-11-25). Blank = no mg saved</small></div>
+          <div class="field cost"><input type="number" id="setAgomelatineMg" step="12.5" min="0" placeholder="mg"><span class="cur">mg</span></div></div>
         <div class="setrow"><div class="sk">Daily cap<small>Ceiling in ml for one waking day. Fills the allowance ring: green under 70%, amber to 90%, red above. Blank or 0 = no cap</small></div>
           <div class="field cost"><input type="number" id="setDailyCap" step="0.1" min="0" placeholder="0"><span class="cur">ml</span></div></div>
         <div class="setrow"><div class="sk">Start date<small>When the taper schedule begins</small></div>
@@ -1875,7 +1877,7 @@
   const TAPER_EVERY_DAYS = 7;
   // adjustments: manual re-anchors, [{ from: 'YYYY-MM-DD', dose: n }] — one per
   // edit to Current dose, so past weeks keep showing what was actually taken.
-  let taperPlan = { start: null, startDose: 0.8, rescueDose: null, dailyCap: 0, adjustments: [], clonidineMg: 0.075, quetiapineMg: 25, atomoxetineMg: 40 };
+  let taperPlan = { start: null, startDose: 0.8, rescueDose: null, dailyCap: 0, adjustments: [], clonidineMg: 0.075, quetiapineMg: 25, atomoxetineMg: 40, agomelatineMg: 25 };
   // Two later additions ride in taperPlan too, so the Gist backup carries
   // them with no change to its format:
   // benzoMg: what one Clonazepam tap logs (blank = BENZO_DEFAULT_MG).
@@ -2317,6 +2319,7 @@
     document.getElementById('setClonidineMg').value = taperPlan.clonidineMg ? Math.round(taperPlan.clonidineMg * 1000) : '';
     document.getElementById('setQuetiapineMg').value = taperPlan.quetiapineMg || '';
     document.getElementById('setAtomoxetineMg').value = taperPlan.atomoxetineMg || '';
+    document.getElementById('setAgomelatineMg').value = taperPlan.agomelatineMg || '';
     refreshTaperCurrent(true);
     refreshRescueSetting(true);
     renderGistRow();
@@ -2437,6 +2440,7 @@
       clonidineMg: mgOrNull('setClonidineMg') ? Math.round(mgOrNull('setClonidineMg')) / 1000 : null,
       quetiapineMg: mgOrNull('setQuetiapineMg'),
       atomoxetineMg: mgOrNull('setAtomoxetineMg'),
+      agomelatineMg: mgOrNull('setAgomelatineMg'),
     };
     // Read Current dose last, against the freshly-rebuilt plan, so it only
     // records an override when the number really differs from the automatic one.
@@ -2450,6 +2454,7 @@
     document.getElementById('setClonidineMg').value = taperPlan.clonidineMg ? Math.round(taperPlan.clonidineMg * 1000) : '';
     document.getElementById('setQuetiapineMg').value = taperPlan.quetiapineMg || '';
     document.getElementById('setAtomoxetineMg').value = taperPlan.atomoxetineMg || '';
+    document.getElementById('setAgomelatineMg').value = taperPlan.agomelatineMg || '';
     silentBackupToGitHub();
 
     showToast('✓ Settings saved');
@@ -3288,6 +3293,8 @@
       // Atomoxetine (Doc Rowalt, 2026-11-14): non-stimulant, 'sleepmed' type
       // like the others, so it never reaches the methylphenidate total.
       { k: 'atomoxetine', name: 'Atomoxetine', mg: taperPlan.atomoxetineMg || null },
+      // Agomelatine 25 mg (Doc Rowalt, 2026-11-25): 'sleepmed' type like Quetiapine.
+      { k: 'agomelatine', name: 'Agomelatine', mg: taperPlan.agomelatineMg || null },
       // Any-time meds (Symon, 2026-10-31): the sheet is "Meds", not just
       // sleep. Same 'sleepmed' type, so they never reach a stimulant total.
       // Betahistine left the list 2026-11-15 (Symon's ask); old entries still show.
