@@ -720,6 +720,13 @@
   .cchips.row::-webkit-scrollbar{display:none;}
   .cchips.row .cchip{flex:none;white-space:nowrap;}
   .cchip.more{min-width:44px;font-size:17px;padding:0 12px;}
+  /* v75 (Symon, 2026-11-26): CIWA chips wrap onto 2 lines, no sideways swipe. */
+  .cchips.row.wrap2{flex-wrap:wrap;overflow:visible;gap:5px;}
+  .cchips.row.wrap2 .cchip{height:34px;padding:0 6px;font-size:12px;flex:1 0 auto;}
+  .cchips.row.wrap2 .cchip.more{flex:none;min-width:38px;font-size:16px;}
+  /* Expanded: the minus moves up beside the CIWA label so all 10 chips fit 2 rows. */
+  .cgroup.withless{display:flex;align-items:center;justify-content:space-between;}
+  .cgroup.withless .cchip.more{height:28px;min-width:44px;font-size:16px;letter-spacing:0;}
   .cblock.tight{padding-top:10px;margin-bottom:12px;}
   .cq .opt{font-weight:400;color:var(--mut);font-size:11.5px;}
   .ctotal{font-family:var(--mono);font-size:13px;font-weight:700;padding:5px 11px;border-radius:10px;flex:none;}
@@ -1273,8 +1280,8 @@
       d: n => ({ 1: 'Sounds a bit harsh', 2: 'Harsh, bothersome', 3: 'Very harsh, startling', 4: "Hearing things that aren't there: hard stop" })[n] },
     { k: 'visual',   label: 'Vision',  max: 4, plus: true,
       d: n => ({ 1: 'Light a bit bright', 2: 'Bright, bothersome', 3: 'Very bright, colors off', 4: "Seeing things that aren't there: hard stop" })[n] },
-    { k: 'headache', label: 'Headache / head fullness', max: 7, d: ciwaGen({ 1: 'Very mild', 4: 'Moderate', 7: 'Extreme' }) },
-    { k: 'orientation', label: 'Confused about time or place', max: 4,
+    { k: 'headache', label: 'Headache / head fullness', chip: 'Headache', max: 7, d: ciwaGen({ 1: 'Very mild', 4: 'Moderate', 7: 'Extreme' }) },
+    { k: 'orientation', label: 'Confused about time or place', chip: 'Confused', max: 4,
       d: n => ({ 1: 'Unsure of the date', 2: 'Date off by up to 2 days: hard stop', 3: 'Date off by more than 2 days: hard stop', 4: 'Unsure where or who: hard stop' })[n] },
   ];
 
@@ -1519,8 +1526,8 @@
       <div class="chead"><h3>What do you feel?</h3><div class="cstep">Step 1 of 2</div></div>
       ${d.last ? `<div class="clast withsame"><div class="txt"><div class="h">Last check-in${d.minSinceLast != null ? ' · ' + fmtGap(d.minSinceLast) + ' ago' : ''}</div>${escapeHtml(ciwaLastText(d.last))}</div>
       <button class="csame" id="ciwaSameAsLast">Same as last</button></div>` : ''}
-      <div class="cgroup">CIWA</div>
-      <div class="cchips row" data-row="ciwa">${shown.map(it => chip(it.k, it.label)).join('')}${more}</div>
+      <div class="cgroup${d.ciwaMore ? ' withless' : ''}">CIWA${d.ciwaMore ? more : ''}</div>
+      <div class="cchips row wrap2" data-row="ciwa">${shown.map(it => chip(it.k, it.chip || it.label)).join('')}${d.ciwaMore ? '' : more}</div>
       <div class="cgroup">My signals · not in the total</div>
       <div class="cchips row" data-row="sig">${sigShown.map(it => chip(it.k, it.label)).join('')}${sigMore}</div>
       <div class="cblock tight">
