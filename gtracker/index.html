@@ -256,7 +256,12 @@
      flex:1 so no row can look like the important one — the only differences
      are colour and, on row 3, the pill radius. */
   .btnrow{display:flex;gap:8px;margin-bottom:8px;}
-  .btnrow.meds{margin-bottom:16px;}
+  .btnrow.meds{margin-bottom:6px;}
+  .whenrow{display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:13px;color:var(--muted);flex-wrap:wrap;}
+  .whenrow input{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;background:var(--card);color:var(--txt);min-width:0;}
+  .whenrow button{border:1px solid var(--line);border-radius:8px;padding:5px 10px;font:inherit;background:var(--card);color:var(--txt);}
+  .whenrow.back{color:#b7791f;font-weight:600;}
+  .whenrow.back input{border-color:#b7791f;}
   .btnrow .b{flex:1;min-width:0;height:44px;padding:0 6px;position:relative;
     border:none;border-radius:14px;background:var(--card);box-shadow:var(--sh);
     font-family:var(--sans);font-size:14px;font-weight:600;color:var(--txt2);
@@ -877,6 +882,13 @@
         <button class="b pill pur" id="chipRitalin10">Ritalin 10</button>
         <button class="b pill pur" id="chipRitalin20">Ritalin 20 LA</button>
         <button class="b pill org" id="chipConcerta36">Concerta 36</button>
+      </div>
+      <!-- v76 (Symon, 2026-11-28): pick a past date and time before tapping a
+           med to log one he forgot. Goes back to now after each log. -->
+      <div class="whenrow" id="medWhenRow">
+        <span id="medWhenLbl">Time: now</span>
+        <input type="datetime-local" id="medWhen" aria-label="Logging date and time">
+        <button id="medWhenNow" hidden>Back to now</button>
       </div>
 
       <div class="daynav">
@@ -1516,9 +1528,9 @@
     }).join('');
     // Only his usual three CIWA items show; the rest wait behind +, except
     // any already ticked (Same as last can tick them).
-    const shown = CIWA_ITEMS.filter(it => d.ciwaMore || CIWA_SHOWN.includes(it.k) || d.checked[it.k]);
-    const more = shown.length < CIWA_ITEMS.length || d.ciwaMore
-      ? `<button class="cchip more" data-ciwa-more aria-label="${d.ciwaMore ? 'Fewer' : 'More'} CIWA items">${d.ciwaMore ? '−' : '+'}</button>` : '';
+    // v76 (Symon, 2026-11-28): every CIWA chip always shows, no +/- toggle.
+    const shown = CIWA_ITEMS;
+    const more = '';
     const sigShown = CIWA_PERSONAL.filter(it => d.sigMore || SIG_SHOWN.includes(it.k) || d.checked[it.k]);
     const sigMore = sigShown.length < CIWA_PERSONAL.length || d.sigMore
       ? `<button class="cchip more" data-sig-more aria-label="${d.sigMore ? 'Fewer' : 'More'} signals">${d.sigMore ? '−' : '+'}</button>` : '';
@@ -1526,8 +1538,8 @@
       <div class="chead"><h3>What do you feel?</h3><div class="cstep">Step 1 of 2</div></div>
       ${d.last ? `<div class="clast withsame"><div class="txt"><div class="h">Last check-in${d.minSinceLast != null ? ' · ' + fmtGap(d.minSinceLast) + ' ago' : ''}</div>${escapeHtml(ciwaLastText(d.last))}</div>
       <button class="csame" id="ciwaSameAsLast">Same as last</button></div>` : ''}
-      <div class="cgroup${d.ciwaMore ? ' withless' : ''}">CIWA${d.ciwaMore ? more : ''}</div>
-      <div class="cchips row wrap2" data-row="ciwa">${shown.map(it => chip(it.k, it.chip || it.label)).join('')}${d.ciwaMore ? '' : more}</div>
+      <div class="cgroup">CIWA</div>
+      <div class="cchips row wrap2" data-row="ciwa">${shown.map(it => chip(it.k, it.chip || it.label)).join('')}</div>
       <div class="cgroup">My signals · not in the total</div>
       <div class="cchips row" data-row="sig">${sigShown.map(it => chip(it.k, it.label)).join('')}${sigMore}</div>
       <div class="cblock tight">
@@ -2934,6 +2946,7 @@
     return null;
   }
   async function guardedLogMed(name) {
+    if (medWhenPicked != null) return logMed(name);
     const info = windDownInfo(Date.now(), windBeforeMin(name));
     if (!info) return logMed(name);
     const dur = n => n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ''}` : `${n} min`;
@@ -2959,18 +2972,64 @@
   // v58: a second press of the same med within 5 s is a double tap, not a
   // second dose, so it is ignored (the first press already logged it).
   let lastMedTap = { name: null, at: 0 };
+  // v76: backdating. medWhenPicked is a past time chosen in the Time box
+  // under the med buttons, or null for now. Each log uses it once, then
+  // the box goes back to now so a later tap is never backdated by mistake.
+  let medWhenPicked = null;
+  function toLocalInput(ms) { const d = new Date(ms); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
+  function whenText(ms) { return new Date(ms).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); }
+  // A box value to ms: null when blank or within 2 min of now (that is now);
+  // a future time comes back as 'future'.
+  function parseWhen(v) {
+    if (!v) return null;
+    const t = new Date(v).getTime();
+    if (!isFinite(t)) return null;
+    if (t > Date.now() + 120000) return 'future';
+    if (Math.abs(Date.now() - t) < 120000) return null;
+    return t;
+  }
+  function paintMedWhen() {
+    const inp = document.getElementById('medWhen');
+    if (!inp) return;
+    inp.max = toLocalInput(Date.now());
+    if (medWhenPicked == null) inp.value = toLocalInput(Date.now());
+    document.getElementById('medWhenRow').classList.toggle('back', medWhenPicked != null);
+    document.getElementById('medWhenLbl').textContent = medWhenPicked == null ? 'Time: now' : 'Backdated:';
+    document.getElementById('medWhenNow').hidden = medWhenPicked == null;
+  }
+  function takeMedWhen() { const p = medWhenPicked; if (p != null) { medWhenPicked = null; paintMedWhen(); } return p; }
+  function initMedWhen() {
+    const inp = document.getElementById('medWhen');
+    if (!inp) return;
+    inp.addEventListener('change', () => {
+      const t = parseWhen(inp.value);
+      if (t === 'future') { showToast("Can't log a future time"); medWhenPicked = null; }
+      else medWhenPicked = t;
+      paintMedWhen();
+    });
+    document.getElementById('medWhenNow').addEventListener('click', () => { medWhenPicked = null; paintMedWhen(); });
+    setInterval(() => { if (medWhenPicked == null && document.activeElement !== inp) paintMedWhen(); }, 30000);
+    paintMedWhen();
+  }
+  const atNote = (picked, ts) => picked != null ? ` at ${whenText(ts)}` : '';
   async function logMed(name) {
-    const tm = Date.now();
-    if (lastMedTap.name === name && tm - lastMedTap.at < 5000) { showToast(`${name} already logged`); return; }
-    lastMedTap = { name, at: tm };
+    const tap = Date.now();
+    // A backdated log is a past dose, so it neither trips nor arms the double-tap guard.
+    if (medWhenPicked == null) {
+      if (lastMedTap.name === name && tap - lastMedTap.at < 5000) { showToast(`${name} already logged`); return; }
+      lastMedTap = { name, at: tap };
+    }
+    const picked = takeMedWhen();
     const data = await getAllData();
+    let tm = picked != null ? picked : tap;
+    while (data.some(e => e.timestamp === tm)) tm += 1;
     // v50: Ritalin 10 = two Ritalin 5 tablets taken whole, so it costs two of them.
     // v57 (Symon, 2026-11-10): the price is set per Ritalin 10 tablet; a Ritalin 5 is half a 10.
     const cost = name === 'Ritalin 5' ? (medCost['Ritalin 10'] || 0) / 2 : (medCost[name] || 0);
     data.push({ type: 'med', name, mg: MED_MG[name] || 0, cl: MED_CL[name] || 'grey', cost, timestamp: tm, durationMin: null });
     data.sort((a, b) => a.timestamp - b.timestamp);
     saveData(data);
-    showToast(`Logged ${name}${await stackNote(name, tm)}`, () => undoLog(tm, undefined));
+    showToast(`Logged ${name}${atNote(picked, tm)}${picked != null ? '' : await stackNote(name, tm)}`, () => undoLog(tm, undefined));
     scheduleBpForEntry(data.find(e => e.timestamp === tm));
     await renderLog();
     await renderActiveMeds();
@@ -3001,9 +3060,9 @@
   // Shared by Clonazepam and Note: unique timestamp, one save, an Undo that
   // takes the entry back like any other log. Neither touches the awake /
   // asleep flag, so Undo gets undefined for it, the same as a medication.
-  async function logPlainEntry(build, toastText) {
+  async function logPlainEntry(build, toastText, at) {
     const data = await getAllData();
-    let ts = Date.now();
+    let ts = at != null ? at : Date.now();
     while (data.some(e => e.timestamp === ts)) ts += 1;
     const built = build(ts);
     data.push(built);
@@ -3018,9 +3077,10 @@
 
   function logBenzo(missed) {
     const mg = getBenzoMg();
+    const picked = takeMedWhen();
     return logPlainEntry(
       ts => ({ type: 'benzo', name: BENZO_NAME, mg, timestamp: ts, missed: !!missed }),
-      missed ? `${BENZO_NAME} marked missed` : `${BENZO_NAME} ${mg} mg logged`);
+      (missed ? `${BENZO_NAME} marked missed` : `${BENZO_NAME} ${mg} mg logged`) + (picked != null ? ` at ${whenText(picked)}` : ''), picked);
   }
 
   function logNote(text) {
@@ -3335,6 +3395,10 @@
     openQuick(`
       <div class="chead"><h3>Meds</h3></div>
       <div class="qsub">Mark only what you took or skipped, then Save. Blank ones are not logged.</div>
+      <div class="whenrow${medWhenPicked != null ? ' back' : ''}" style="margin:8px 0">
+        <span>Time</span>
+        <input type="datetime-local" id="smWhen" aria-label="Date and time taken" value="${toLocalInput(medWhenPicked != null ? medWhenPicked : Date.now())}" max="${toLocalInput(Date.now())}">
+      </div>
       ${rows.map(rowHtml).join('')}
       <div class="cactions">
         <button class="cbtn-soft" data-q="cancel">Cancel</button>
@@ -3362,6 +3426,14 @@
   async function saveSleepMeds({ force = false, skipBenzo = false } = {}) {
     const st = quickState;
     if (!st || st.mode !== 'smeds') return;
+    // v76: read the Time box now, before the "Log another?" ask can swap
+    // the sheet's HTML (that would reset the box to its first value).
+    if (st.when === undefined) {
+      const w = document.getElementById('smWhen');
+      const t = w ? parseWhen(w.value) : null;
+      if (t === 'future') { showToast("Can't log a future time"); return; }
+      st.when = t;
+    }
     const all = await getAllData();
     const benzoRow = st.rows.find(r => r.k === 'clonazepam');
     // Same guard the Clonazepam tile had: a second one the same day is
@@ -3403,7 +3475,8 @@
     });
     const { ans, sleepiness } = st;
     closeQuick();
-    let ts = Date.now();
+    let ts = st.when != null ? st.when : Date.now();
+    if (st.when != null) { medWhenPicked = null; paintMedWhen(); }
     const stamps = [];
     rows.forEach(r => {
       if (r.k === 'clonazepam' && skipBenzo) return;
@@ -3424,7 +3497,7 @@
     logDayIdx = null;
     const skipped = rows.filter(r => ans[r.k] === false && !(r.k === 'clonazepam' && skipBenzo)).length;
     all.filter(e => stamps.includes(e.timestamp) && e.type === 'benzo').forEach(scheduleBpForEntry);
-    showToast(`Meds saved${skipped ? ` · ${skipped} skipped` : ''}`, () => undoLog(stamps));
+    showToast(`Meds saved${st.when != null ? ` at ${whenText(st.when)}` : ''}${skipped ? ` · ${skipped} skipped` : ''}`, () => undoLog(stamps));
     await paintRing();
     await renderLog();
     await renderActiveMeds();
@@ -3696,7 +3769,9 @@
   // exactly like the old single 20mg entry did.
   async function logRitalin20LA() {
     const data = await getAllData();
-    const tm = Date.now();
+    const picked = takeMedWhen();
+    let tm = picked != null ? picked : Date.now();
+    while (data.some(e => e.timestamp === tm || e.timestamp === tm + 1)) tm += 2;
     const tm2 = tm + 1;
     const cost = medCost['Ritalin 20'] || 0;
     const cost1 = Math.round(cost / 2);
@@ -3706,7 +3781,7 @@
     data.push({ type: 'med', name: 'Ritalin 20', mg: 10, part: 2, cl, cost: cost2, timestamp: tm2, durationMin: null });
     data.sort((a, b) => a.timestamp - b.timestamp);
     saveData(data);
-    showToast(`Logged Ritalin 20 LA${await stackNote('Ritalin 20', tm)}`, () => undoLog([tm, tm2], undefined));
+    showToast(`Logged Ritalin 20 LA${atNote(picked, tm)}${picked != null ? '' : await stackNote('Ritalin 20', tm)}`, () => undoLog([tm, tm2], undefined));
     data.filter(e => e.timestamp === tm || e.timestamp === tm2).forEach(scheduleBpForEntry);
     await renderLog();
     await renderActiveMeds();
@@ -4852,6 +4927,7 @@
     document.getElementById('chipMeal').addEventListener('click', () => openMealSheet());
     document.getElementById('chipBp').addEventListener('click', () => openBpSheet());
     initQuickSheet();
+    initMedWhen();
 
     document.getElementById('chipConcerta36').addEventListener('click', () => guardedLogMed('Concerta 36'));
     document.getElementById('chipRitalin5').addEventListener('click', () => guardedLogMed('Ritalin 5'));
