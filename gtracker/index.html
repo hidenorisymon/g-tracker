@@ -5725,6 +5725,9 @@
     // atomoxetine yes or no.
     const atSess = s.timeline.filter(e => e.type === 'sleepmed' && e.name === 'Atomoxetine' && e.taken);
     const atSum = Math.round(atSess.reduce((a, e) => a + (Number(e.mg) || 0), 0) * 100) / 100;
+    // v77 (Symon, 2026-11-29): Agomelatine gets its own yes/no row too.
+    const agSess = s.timeline.filter(e => e.type === 'sleepmed' && e.name === 'Agomelatine' && e.taken);
+    const agSum = Math.round(agSess.reduce((a, e) => a + (Number(e.mg) || 0), 0) * 100) / 100;
     const dlRow = (k, v, cls) => `<div class="dlr"><span class="dk">${k}</span><span class="dv ${cls || ''}">${v}</span></div>`;
     const dayLines = [
       dlRow('G', allow ? allow.text : `${fmtMl(s.totalDailyMl)} ml`, allow ? allow.level : ''),
@@ -5732,6 +5735,7 @@
         + ((s.ritalinMg > 0 && s.concertaMg > 0) ? `<small> · R ${s.ritalinMg} / C ${s.concertaMg}</small>` : ''), medCls) : '',
       dlRow('Clonazepam', clzSess.length ? `✓ ${clzSum} mg` + (clzSess.length > 1 ? ` <small>· ${clzSess.length} doses</small>` : '') : 'No', clzSess.length ? 'yes' : 'no'),
       dlRow('Atomoxetine', atSess.length ? `✓${atSum ? ' ' + atSum + ' mg' : ''}` : 'No', atSess.length ? 'yes' : 'no'),
+      dlRow('Agomelatine', agSess.length ? `✓${agSum ? ' ' + agSum + ' mg' : ''}` : 'No', agSess.length ? 'yes' : 'no'),
       dlRow(s.isOpen ? 'Awake' : 'Session', fmtGap(Math.round(s.durationHours * 60))),
       !s.isOpen && s.sleepHours != null ? dlRow('Slept before', sleepText) : '',
     ].join('');
