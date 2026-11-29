@@ -1092,6 +1092,12 @@
           <div class="field cost"><input type="number" id="setAtomoxetineMg" step="5" min="0" placeholder="mg"><span class="cur">mg</span></div></div>
         <div class="setrow"><div class="sk">Agomelatine dose<small>What Agomelatine logs from Meds (Doc Rowalt, 2026-11-25). Blank = no mg saved</small></div>
           <div class="field cost"><input type="number" id="setAgomelatineMg" step="12.5" min="0" placeholder="mg"><span class="cur">mg</span></div></div>
+        <div class="setrow"><div class="sk">Atomoxetine price<small>Per 40 mg capsule. Saved on each dose when you log it, so a new supplier price only changes new days. Blank = not priced</small></div>
+          <div class="field cost"><span class="cur">₱</span><input type="number" id="setAtomoxetinePrice" step="0.5" min="0" inputmode="decimal" placeholder="0"></div></div>
+        <div class="setrow"><div class="sk">Agomelatine price<small>Per 25 mg tablet. Blank = not priced</small></div>
+          <div class="field cost"><span class="cur">₱</span><input type="number" id="setAgomelatinePrice" step="0.5" min="0" inputmode="decimal" placeholder="0"></div></div>
+        <div class="setrow"><div class="sk">Quetiapine price<small>Per 25 mg tablet. Blank = not priced</small></div>
+          <div class="field cost"><span class="cur">₱</span><input type="number" id="setQuetiapinePrice" step="0.5" min="0" inputmode="decimal" placeholder="0"></div></div>
         <div class="setrow"><div class="sk">Daily cap<small>Ceiling in ml for one waking day. Fills the allowance ring: green under 70%, amber to 90%, red above. Blank or 0 = no cap</small></div>
           <div class="field cost"><input type="number" id="setDailyCap" step="0.1" min="0" placeholder="0"><span class="cur">ml</span></div></div>
         <div class="setrow"><div class="sk">Start date<small>When the taper schedule begins</small></div>
@@ -2339,6 +2345,7 @@
     document.getElementById('setQuetiapineMg').value = taperPlan.quetiapineMg || '';
     document.getElementById('setAtomoxetineMg').value = taperPlan.atomoxetineMg || '';
     document.getElementById('setAgomelatineMg').value = taperPlan.agomelatineMg || '';
+    ['atomoxetine', 'agomelatine', 'quetiapine'].forEach(k => { const v = nonStimPrice(k); document.getElementById('set' + k[0].toUpperCase() + k.slice(1) + 'Price').value = v != null ? v : ''; });
     refreshTaperCurrent(true);
     refreshRescueSetting(true);
     renderGistRow();
@@ -2460,6 +2467,10 @@
       quetiapineMg: mgOrNull('setQuetiapineMg'),
       atomoxetineMg: mgOrNull('setAtomoxetineMg'),
       agomelatineMg: mgOrNull('setAgomelatineMg'),
+      // v78: per-tablet prices for the non-stim meds (Symon, 2026-11-29).
+      atomoxetinePrice: mgOrNull('setAtomoxetinePrice'),
+      agomelatinePrice: mgOrNull('setAgomelatinePrice'),
+      quetiapinePrice: mgOrNull('setQuetiapinePrice'),
     };
     // Read Current dose last, against the freshly-rebuilt plan, so it only
     // records an override when the number really differs from the automatic one.
@@ -2474,6 +2485,7 @@
     document.getElementById('setQuetiapineMg').value = taperPlan.quetiapineMg || '';
     document.getElementById('setAtomoxetineMg').value = taperPlan.atomoxetineMg || '';
     document.getElementById('setAgomelatineMg').value = taperPlan.agomelatineMg || '';
+    ['atomoxetine', 'agomelatine', 'quetiapine'].forEach(k => { const v = nonStimPrice(k); document.getElementById('set' + k[0].toUpperCase() + k.slice(1) + 'Price').value = v != null ? v : ''; });
     silentBackupToGitHub();
 
     showToast('✓ Settings saved');
@@ -3423,6 +3435,27 @@
 
   // force: the "Log another?" ask was answered, so Clonazepam saves anyway.
   // skipBenzo: it was answered "Save without it".
+  // v78 (Symon, 2026-11-29): non-stim med cost. Price is per tablet
+  // (atomoxetine per 40 mg capsule, the others per 25 mg tablet) and is
+  // stamped on the entry at save time, like Ritalin, so changing supplier
+  // price in Settings never rewrites past days. Until he saves Settings once,
+  // the Mercury prices he gave are the default.
+  const NONSTIM_UNIT = { Atomoxetine: ['atomoxetine', 40], Agomelatine: ['agomelatine', 25], Quetiapine: ['quetiapine', 25] };
+  const NONSTIM_DEFAULT = { atomoxetine: 100, quetiapine: 25, agomelatine: null };
+  function nonStimPrice(k) {
+    const key = k + 'Price';
+    if (taperPlan && Object.prototype.hasOwnProperty.call(taperPlan, key)) return taperPlan[key] > 0 ? taperPlan[key] : null;
+    return NONSTIM_DEFAULT[k];
+  }
+  function nonStimCost(name, mg) {
+    const u = NONSTIM_UNIT[name];
+    if (!u) return 0;
+    const price = nonStimPrice(u[0]);
+    if (!(price > 0)) return 0;
+    const tabs = mg > 0 ? mg / u[1] : 1;
+    return Math.round(price * tabs * 100) / 100;
+  }
+
   async function saveSleepMeds({ force = false, skipBenzo = false } = {}) {
     const st = quickState;
     if (!st || st.mode !== 'smeds') return;
@@ -3486,6 +3519,7 @@
         ? { type: 'benzo', name: BENZO_NAME, mg: r.mg, timestamp: ts, missed: !ans[r.k] }
         : { type: 'sleepmed', name: r.name, timestamp: ts, taken: ans[r.k] };
       if (r.k !== 'clonazepam' && r.mg) e.mg = r.mg;
+      if (e.type === 'sleepmed' && e.taken) { const c = nonStimCost(e.name, e.mg); if (c > 0) e.cost = c; }
       if (reasons[r.k]) e.reason = reasons[r.k];
       if (sleepiness) e.sleepiness = sleepiness;
       all.push(e);
@@ -5182,6 +5216,7 @@
     if (s.extraCount > 0) out += `Custom / rescue   ${s.extraCount}× · ${fmtMl(s.extraMl)} ml · ${fmtPeso(s.extraMl * costPerMl)}\n`;
     if (s.ritalinMg > 0) out += `Ritalin   ${s.ritalinMg} mg · ${fmtPeso(s.ritalinCost)}\n`;
     if (s.concertaMg > 0) out += `Concerta   ${s.concertaMg} mg · ${fmtPeso(s.concertaCost)}\n`;
+    if (s.nonStimCost > 0) out += `Non-stim meds   ${fmtPeso(s.nonStimCost)}\n`;
     const benzoLines = s.timeline.filter(e => e.type === 'benzo')
       .map(e => `${e.name || 'Clonazepam'}   ${e.missed ? 'missed' : e.mg + ' mg'} · ${fmtTime(e.timestamp)}`);
     if (benzoLines.length) out += benzoLines.join('\n') + '\n';
@@ -5394,6 +5429,7 @@
       const concertaMg = medsInSession.filter(isConcerta).reduce((sum, m) => sum + (m.mg || 0), 0);
       const ritalinCost = medsInSession.filter(isRitalin).reduce((sum, m) => sum + (m.cost || 0), 0);
       const concertaCost = medsInSession.filter(isConcerta).reduce((sum, m) => sum + (m.cost || 0), 0);
+      const nonStimCostSum = sleepmedsInSession.filter(m => m.taken).reduce((sum, m) => sum + (m.cost || 0), 0);
       const totalDailyMl = logMl + sleepMl + rescueMl;
       // Custom doses took over from Rescue, so the "extra doses" line counts
       // both: new Custom doses and any old Rescue entries on past days.
@@ -5444,8 +5480,8 @@
         day: i + 1, startTs: s.startTs, endTs: s.endTs != null ? s.endTs : (i < sessions.length - 1 ? endTs : null), isOpen: s.endTs == null && i === sessions.length - 1, implicit: !!s.implicit,
         durationHours, capMl: capAt(capEndTs),
         logMl, sleepMl, rescueCount, rescueMl, extraCount, extraMl, totalDailyMl, sleepHours,
-        ritalinMg, concertaMg, mlCost, ritalinCost, concertaCost,
-        grandCost: mlCost + ritalinCost + concertaCost,
+        ritalinMg, concertaMg, mlCost, ritalinCost, concertaCost, nonStimCost: nonStimCostSum,
+        grandCost: mlCost + ritalinCost + concertaCost + nonStimCostSum,
         ciwaReads, ciwaMax, ciwaAvg, checkCount: checksInSession.length,
         benzoTaken: benzosInSession.filter(e => !e.missed), benzoMissed: benzosInSession.filter(e => e.missed),
         notes: notesInSession, avgGapMin,
@@ -5659,6 +5695,7 @@
       ${medsBlock}
 
       <div class="sstats grandrow">
+        ${s.nonStimCost > 0 ? `<div class="brow"><span class="bk">Non-stim meds</span><span class="bv">${fmtPeso(s.nonStimCost)}</span></div>` : ''}
         <div class="brow total"><span class="bk">Total cost</span><span class="bv">${fmtPeso(s.grandCost)}</span></div>
       </div>
       <div class="glabel sublabel">Meds levels · in body</div>
@@ -5736,6 +5773,7 @@
       dlRow('Clonazepam', clzSess.length ? `✓ ${clzSum} mg` + (clzSess.length > 1 ? ` <small>· ${clzSess.length} doses</small>` : '') : 'No', clzSess.length ? 'yes' : 'no'),
       dlRow('Atomoxetine', atSess.length ? `✓${atSum ? ' ' + atSum + ' mg' : ''}` : 'No', atSess.length ? 'yes' : 'no'),
       dlRow('Agomelatine', agSess.length ? `✓${agSum ? ' ' + agSum + ' mg' : ''}` : 'No', agSess.length ? 'yes' : 'no'),
+      s.nonStimCost > 0 ? dlRow('Non-stim cost', fmtPeso(s.nonStimCost)) : '',
       dlRow(s.isOpen ? 'Awake' : 'Session', fmtGap(Math.round(s.durationHours * 60))),
       !s.isOpen && s.sleepHours != null ? dlRow('Slept before', sleepText) : '',
     ].join('');
