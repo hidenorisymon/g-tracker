@@ -1280,25 +1280,33 @@
 
   // `mid` covers the CIWA rungs between the anchor descriptions, which the
   // real sheet leaves blank. A blank rung reads like a missing option.
-  const ciwaMid = n => n <= 3 ? 'Between mild and moderate' : 'Between moderate and severe';
-  const ciwaGen = anchors => n => anchors[n] || ciwaMid(n);
+  // v79: ciwaMid/ciwaGen removed. They gave rungs 2 and 3 the identical text
+  // "Between mild and moderate" (and 5 and 6 "Between moderate and severe"),
+  // which made those rungs impossible to tell apart. Every item now spells out
+  // all of its own rungs.
 
   // Storage keys stay the spec's (`auditory`/`visual`); the labels are the
   // plain words used on screen. Items with `plus:true` top out at "4+", where
   // 4 means a hallucination and is a hard stop, not just a high score.
   const CIWA_ITEMS = [
-    { k: 'nausea',   label: 'Nausea',  max: 7, d: ciwaGen({ 1: 'Mild nausea, no vomiting', 4: 'On and off, dry heaves', 7: 'Constant, vomiting' }) },
-    { k: 'tremor',   label: 'Tremor',  max: 7, d: ciwaGen({ 1: 'Felt fingertip to fingertip, not seen', 4: 'Visible with arms out', 7: 'Shaking even at rest' }) },
-    { k: 'sweats',   label: 'Sweating', max: 7, d: ciwaGen({ 1: 'Palms moist', 4: 'Beads on forehead', 7: 'Drenched' }) },
-    { k: 'anxiety',  label: 'Anxiety', max: 7, d: ciwaGen({ 1: 'Mildly anxious', 4: 'Moderate, on guard', 7: 'Panic-level' }) },
-    { k: 'agitation', label: 'Agitation', max: 7, d: ciwaGen({ 1: 'A bit restless', 4: "Fidgety, can't settle", 7: 'Pacing constantly' }) },
+    { k: 'nausea',   label: 'Nausea',  max: 7, note: 'rungs 2,3,5,6 are plain-word steps, not clinical anchors',
+      d: n => ({ 1: 'Mild nausea, no vomiting', 2: 'Queasy on and off', 3: 'Queasy most of the time', 4: 'On and off, dry heaves', 5: 'Frequent dry heaves', 6: 'Retching, nearly vomiting', 7: 'Constant, vomiting' })[n] },
+    { k: 'tremor',   label: 'Tremor',  max: 7, note: 'rungs 2,3,5,6 are plain-word steps, not clinical anchors',
+      d: n => ({ 1: 'Felt fingertip to fingertip, not seen', 2: 'Faint, only if I look for it', 3: 'Seen if I steady my hand', 4: 'Visible with arms out', 5: 'Visible without trying', 6: 'Shaking, hard to hold things', 7: 'Shaking even at rest' })[n] },
+    { k: 'sweats',   label: 'Sweating', max: 7, note: 'rungs 2,3,5,6 are plain-word steps, not clinical anchors',
+      d: n => ({ 1: 'Palms moist', 2: 'Palms damp, forehead starting', 3: 'Face damp', 4: 'Beads on forehead', 5: 'Beads on face and neck', 6: 'Sweating through my clothes', 7: 'Drenched' })[n] },
+    { k: 'anxiety',  label: 'Anxiety', max: 7, note: 'rungs 2,3,5,6 are plain-word steps, not clinical anchors',
+      d: n => ({ 1: 'Mildly anxious', 2: 'Uneasy, noticeable', 3: 'Anxious, hard to settle', 4: 'Moderate, on guard', 5: 'Strong, tense all over', 6: 'Very strong, close to panic', 7: 'Panic-level' })[n] },
+    { k: 'agitation', label: 'Agitation', max: 7, note: 'rungs 2,3,5,6 are plain-word steps, not clinical anchors',
+      d: n => ({ 1: 'A bit restless', 2: 'Restless, shifting about', 3: 'Need to move, can still sit', 4: "Fidgety, can't settle", 5: 'Up and down often', 6: 'Pacing much of the time', 7: 'Pacing constantly' })[n] },
     { k: 'tactile',  label: 'Tactile', max: 4, plus: true, note: 'your own scale',
       d: n => ({ 1: 'Only there if I look for it, one area', 2: 'Noticeable without looking, 1-2 areas', 3: 'Clearly there, hard to ignore, 3+ areas', 4: 'Feels real, on or under the skin: hard stop' })[n] },
     { k: 'auditory', label: 'Hearing', max: 4, plus: true,
       d: n => ({ 1: 'Sounds a bit harsh', 2: 'Harsh, bothersome', 3: 'Very harsh, startling', 4: "Hearing things that aren't there: hard stop" })[n] },
     { k: 'visual',   label: 'Vision',  max: 4, plus: true,
       d: n => ({ 1: 'Light a bit bright', 2: 'Bright, bothersome', 3: 'Very bright, colors off', 4: "Seeing things that aren't there: hard stop" })[n] },
-    { k: 'headache', label: 'Headache / head fullness', chip: 'Headache', max: 7, d: ciwaGen({ 1: 'Very mild', 4: 'Moderate', 7: 'Extreme' }) },
+    { k: 'headache', label: 'Headache / head fullness', chip: 'Headache', max: 7, note: 'rungs 2,3,5,6 are plain-word steps, not clinical anchors',
+      d: n => ({ 1: 'Very mild', 2: 'Mild, easy to ignore', 3: 'Noticeable, not distracting', 4: 'Moderate', 5: 'Strong, hard to focus', 6: 'Very strong', 7: 'Extreme' })[n] },
     { k: 'orientation', label: 'Confused about time or place', chip: 'Confused', max: 4,
       d: n => ({ 1: 'Unsure of the date', 2: 'Date off by up to 2 days: hard stop', 3: 'Date off by more than 2 days: hard stop', 4: 'Unsure where or who: hard stop' })[n] },
   ];
@@ -1307,7 +1315,9 @@
   // first for him, so they are worth recording, but adding them to the total
   // would make his numbers incomparable to a clinical one. Palpitations get a
   // 0-3 scale of their own; the rest are simply present or not.
-  const CIWA_SHOWN = ['tremor', 'tactile', 'headache'];
+  // v79 (Symon, 2026-12-05): his five are anxiety, tremor, tactile, headache
+  // and palpitations (palp lives in SIG_SHOWN). The rest wait behind +.
+  const CIWA_SHOWN = ['anxiety', 'tremor', 'tactile', 'headache'];
   const SIG_SHOWN = ['jaw', 'palp', 'mood'];
   const CIWA_PERSONAL = [
     { k: 'tongue', label: 'Tongue salivating', short: 'tongue' },
@@ -1535,8 +1545,11 @@
     // Only his usual three CIWA items show; the rest wait behind +, except
     // any already ticked (Same as last can tick them).
     // v76 (Symon, 2026-11-28): every CIWA chip always shows, no +/- toggle.
-    const shown = CIWA_ITEMS;
-    const more = '';
+    // v79: the +/- toggle is back. Ten chips every time is why he started
+    // tapping Same as last instead of rating.
+    const shown = CIWA_ITEMS.filter(it => d.ciwaMore || CIWA_SHOWN.includes(it.k) || d.checked[it.k]);
+    const more = shown.length < CIWA_ITEMS.length || d.ciwaMore
+      ? `<button class="cchip more" data-ciwa-more aria-label="${d.ciwaMore ? 'Fewer' : 'More'} items">${d.ciwaMore ? '\u2212' : '+'}</button>` : '';
     const sigShown = CIWA_PERSONAL.filter(it => d.sigMore || SIG_SHOWN.includes(it.k) || d.checked[it.k]);
     const sigMore = sigShown.length < CIWA_PERSONAL.length || d.sigMore
       ? `<button class="cchip more" data-sig-more aria-label="${d.sigMore ? 'Fewer' : 'More'} signals">${d.sigMore ? '−' : '+'}</button>` : '';
@@ -1545,7 +1558,7 @@
       ${d.last ? `<div class="clast withsame"><div class="txt"><div class="h">Last check-in${d.minSinceLast != null ? ' · ' + fmtGap(d.minSinceLast) + ' ago' : ''}</div>${escapeHtml(ciwaLastText(d.last))}</div>
       <button class="csame" id="ciwaSameAsLast">Same as last</button></div>` : ''}
       <div class="cgroup">CIWA</div>
-      <div class="cchips row wrap2" data-row="ciwa">${shown.map(it => chip(it.k, it.chip || it.label)).join('')}</div>
+      <div class="cchips row wrap2" data-row="ciwa">${shown.map(it => chip(it.k, it.chip || it.label)).join('')}${more}</div>
       <div class="cgroup">My signals · not in the total</div>
       <div class="cchips row" data-row="sig">${sigShown.map(it => chip(it.k, it.label)).join('')}${sigMore}</div>
       <div class="cblock tight">
@@ -2611,7 +2624,12 @@
     return benzoAll.reduce((sum, b) => sum + (b.timestamp < ts ? benzoLeftMg(b, ts) : 0), 0);
   }
   function clzOfDose(e) {
-    const v = e.clzMg != null ? e.clzMg : clzBodyAt(e.timestamp);
+    // v79 FIX (Symon, 2026-12-05): clzMg used to be frozen onto the dose at
+    // log time, so a back-dated clonazepam entry never reached doses already
+    // logged and the level read far too low. Recompute from the clonazepam log
+    // whenever there is one; keep the stored value only as a fallback.
+    const live = clzBodyAt(e.timestamp);
+    const v = benzoAll.length ? live : (e.clzMg != null ? e.clzMg : live);
     return v >= 0.01 ? v : 0;
   }
   // One ring per dose, newest outside. Five rings fit around the total.
