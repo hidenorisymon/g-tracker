@@ -760,6 +760,21 @@
   .cnum.on{border-color:var(--ink);background:var(--ink);color:#fff;}
   .cnum.on.danger{border-color:#b53b3b;background:#b53b3b;color:#fff;}
   .cdesc{font-size:12.5px;color:var(--txt2);margin-top:8px;}
+  /* v80: one-screen sheet. The description sits on the row head, so a row
+     reads name -> what it means -> numbers without a second step. */
+  .crow .rh .ds{font-size:12px;color:var(--mut);flex:1;text-align:right;overflow:hidden;
+    white-space:nowrap;text-overflow:ellipsis;}
+  .crow .rh .ds.set{color:var(--txt2);}
+  .crow .rh .ds.danger{color:#b53b3b;font-weight:700;}
+  .crow.first{border-top:0;}
+  .cchip.more.wide{display:block;width:100%;min-width:0;height:38px;margin-top:10px;
+    font-size:12.5px;font-weight:600;letter-spacing:0;border-style:dashed;}
+  .chint{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mut);margin-bottom:2px;}
+  .cdet{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;
+    border:0;border-top:1px solid var(--line2);background:none;padding:13px 0 0;margin-top:6px;
+    font-family:var(--sans);font-size:13px;font-weight:700;color:var(--ink);text-align:left;cursor:pointer;}
+  .cdet .c{font-weight:400;color:var(--mut);font-size:11.5px;text-align:right;flex:1;
+    overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
   .cdesc.danger{color:#a33636;}
   .cfield{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid var(--line2);}
   .cfield label{font-size:14px;font-weight:700;}
@@ -1122,10 +1137,8 @@
 
       <div class="setgroup">
         <div class="glabel">CIWA</div>
-        <div class="setrow"><div class="sk">Dose-at score<small>The CIWA total at or above which the sheet says to dose. Blank until the doctor gives one. Shown on step 2, never enforced. Bands in the app are 0-7 green, 8-15 amber, 16+ red: alcohol-withdrawal norms, not GHB-specific</small></div>
+        <div class="setrow"><div class="sk">Dose-at score<small>The CIWA total at or above which the sheet says to dose. Blank until the doctor gives one. Shown on the sheet, never enforced. Bands in the app are 0-7 green, 8-15 amber, 16+ red: alcohol-withdrawal norms, not GHB-specific</small></div>
           <div class="field cost"><input type="number" id="setCiwaDoseAt" min="0" step="1" placeholder="blank"></div></div>
-        <div class="setrow"><div class="sk">Dose point<small>How far the progression can get before the sheet says to dose: 1 Head, 2 Neck, 3 Hands, 4 Palpitations, 5 Tongue</small></div>
-          <div class="field cost"><input type="number" id="setCiwaStagePoint" min="1" max="5" step="1" placeholder="4"></div></div>
         <div class="setrow"><div class="sk">Emergency contact<small>Name on the call button that appears on a hard stop</small></div>
           <div class="field cost wide"><input type="text" id="setCiwaContactName" placeholder="Name"></div></div>
         <div class="setrow"><div class="sk">Contact number<small>Dialled by that button. Blank = the button points at Settings instead</small></div>
@@ -1353,12 +1366,11 @@
         // doctor, and inventing one would make the sheet look like it was
         // telling him to dose on a number nobody clinical ever gave him.
         doseAt: Number(raw.doseAt) > 0 ? Number(raw.doseAt) : 0,
-        stagePoint: Number(raw.stagePoint) > 0 ? Number(raw.stagePoint) : 4,
         contactName: raw.contactName || '',
         contactNumber: raw.contactNumber || '',
       };
     } catch (e) {
-      return { doseAt: 0, stagePoint: 4, contactName: '', contactNumber: '' };
+      return { doseAt: 0, contactName: '', contactNumber: '' };
     }
   }
 
@@ -1416,8 +1428,8 @@
     const data = await getAllData();
     const nowTs = ts != null ? ts : Date.now();
     ciwaDraft = {
-      kind, ts, ml, onClose, step: 1, openedAt: performance.now(),
-      checked: {}, scores: {}, factors: {}, stage: 0, hr: '', note: '',
+      kind, ts, ml, onClose, openedAt: performance.now(),
+      checked: {}, scores: {}, factors: {}, detail: false, hr: '', note: '',
       minSinceGhb: ciwaMinutesSince(data, e => isDoseEntry(e) && Number(e.ml) > 0, nowTs),
       minSinceStim: ciwaMinutesSince(data, e => isMedEntry(e), nowTs),
     };
@@ -1429,6 +1441,11 @@
     const lastEntry = ciwaMostRecent(data, nowTs);
     ciwaDraft.last = lastEntry ? lastEntry.ciwa : null;
     ciwaDraft.minSinceLast = lastEntry ? Math.round((nowTs - lastEntry.timestamp) / 60000) : null;
+    // v80: Detail starts open only when the last check-in actually used it, so
+    // the nights he answers "what were you doing" do not quietly lose it, and
+    // the nights he does not are still one screen with nothing extra on it.
+    // It does NOT copy last time's answers: what he was doing really changes.
+    ciwaDraft.detail = !!(ciwaDraft.last && (ciwaDraft.last.factors || []).length);
     renderCiwaSheet();
     document.getElementById('ciwaModal').hidden = false;
   }
@@ -1476,7 +1493,6 @@
     CIWA_PERSONAL.forEach(it => { if (it.max && Number(src[it.k]) > 0) { ciwaDraft.checked[it.k] = true; ciwaDraft.scores[it.k] = Number(src[it.k]); } });
     ciwaDraft.factors = {};
     (src.factors || []).forEach(f => { ciwaDraft.factors[f] = true; });
-    if (Number(src.stage) > 0) ciwaDraft.stage = Number(src.stage);
     renderCiwaSheet();
   }
 
@@ -1521,110 +1537,107 @@
     // top. Resetting on every tap threw him back up after each chip, and he
     // had to scroll down again to reach Next.
     const scroller = body.parentElement;
-    const keep = d.renderedStep === d.step ? scroller.scrollTop : 0;
+    const keep = scroller.scrollTop;
     const side = {};
-    if (d.renderedStep === d.step) body.querySelectorAll('.cchips.row[data-row]').forEach(r => { side[r.dataset.row] = r.scrollLeft; });
-    body.innerHTML = d.step === 1 ? ciwaStep1Html(d, ctxLine) : ciwaStep2Html(d, ctxLine);
+    body.querySelectorAll('.cchips.row[data-row]').forEach(r => { side[r.dataset.row] = r.scrollLeft; });
+    body.innerHTML = ciwaSheetHtml(d, ctxLine);
     scroller.scrollTop = keep;
     body.querySelectorAll('.cchips.row[data-row]').forEach(r => { if (side[r.dataset.row]) r.scrollLeft = side[r.dataset.row]; });
-    d.renderedStep = d.step;
   }
 
-  function ciwaStep1Html(d, ctxLine) {
-    const anyChecked = CIWA_ITEMS.concat(CIWA_PERSONAL).some(it => d.checked[it.k]);
-    const chip = (k, label, cls) =>
-      `<button class="cchip${cls ? ' ' + cls : ''}${d.checked[k] ? ' on' : ''}" data-ciwa-chip="${k}">${label}</button>`;
-    const facChip = ([k, label]) =>
-      `<button class="cchip sm fac${d.factors[k] ? ' on' : ''}" data-ciwa-factor="${k}">${label}</button>`;
+  // v80 (Symon, 2026-12-08): ONE screen. The number is the tick, so there is
+  // no "is it present" followed by "how bad" - that double decision is the
+  // step he overthought, and it is why he started tapping Same as last
+  // instead of rating. No number on a row means none.
+  // Also at his word: the stage strip ("how far has it got") is removed. Old
+  // entries that carry a stage still show it in the log and in Same as last.
+  // "Since your last dose" is now "What were you doing", and it sits with the
+  // heart rate and the note behind one Detail line that opens itself when the
+  // last check-in used it.
+  function ciwaSheetHtml(d, ctxLine) {
     const set = loadCiwaSettings();
-    const stages = CIWA_STAGES.map((name, i) => {
-      const n = i + 1;
-      const cls = d.stage === n ? ' at' : d.stage > n ? ' reached' : '';
-      return `<button class="cstage${cls}" data-ciwa-stage="${n}" title="${name}">${CIWA_STAGES_SHORT[i]}</button>`;
-    }).join('');
-    // Only his usual three CIWA items show; the rest wait behind +, except
-    // any already ticked (Same as last can tick them).
-    // v76 (Symon, 2026-11-28): every CIWA chip always shows, no +/- toggle.
-    // v79: the +/- toggle is back. Ten chips every time is why he started
-    // tapping Same as last instead of rating.
-    const shown = CIWA_ITEMS.filter(it => d.ciwaMore || CIWA_SHOWN.includes(it.k) || d.checked[it.k]);
-    const more = shown.length < CIWA_ITEMS.length || d.ciwaMore
-      ? `<button class="cchip more" data-ciwa-more aria-label="${d.ciwaMore ? 'Fewer' : 'More'} items">${d.ciwaMore ? '\u2212' : '+'}</button>` : '';
-    const sigShown = CIWA_PERSONAL.filter(it => d.sigMore || SIG_SHOWN.includes(it.k) || d.checked[it.k]);
-    const sigMore = sigShown.length < CIWA_PERSONAL.length || d.sigMore
-      ? `<button class="cchip more" data-sig-more aria-label="${d.sigMore ? 'Fewer' : 'More'} signals">${d.sigMore ? '−' : '+'}</button>` : '';
-    return `
-      <div class="chead"><h3>What do you feel?</h3><div class="cstep">Step 1 of 2</div></div>
-      ${d.last ? `<div class="clast withsame"><div class="txt"><div class="h">Last check-in${d.minSinceLast != null ? ' · ' + fmtGap(d.minSinceLast) + ' ago' : ''}</div>${escapeHtml(ciwaLastText(d.last))}</div>
-      <button class="csame" id="ciwaSameAsLast">Same as last</button></div>` : ''}
-      <div class="cgroup">CIWA</div>
-      <div class="cchips row wrap2" data-row="ciwa">${shown.map(it => chip(it.k, it.chip || it.label)).join('')}${more}</div>
-      <div class="cgroup">My signals · not in the total</div>
-      <div class="cchips row" data-row="sig">${sigShown.map(it => chip(it.k, it.label)).join('')}${sigMore}</div>
-      <div class="cblock tight">
-        <div class="cq">How far has it got? <span class="opt">optional</span></div>
-        <div class="cstrip">${stages}</div>
-        ${d.stage >= set.stagePoint ? `<div class="cdosepoint">Dose point reached (${CIWA_STAGES[set.stagePoint - 1]}).</div>` : ''}
-      </div>
-      <div class="cblock tight">
-        <div class="cq">Since your last dose? <span class="opt">optional, pick all</span></div>
-        <div class="cchips row" data-row="fac" style="margin-top:8px">${CIWA_FACTORS.map(facChip).join('')}</div>
-      </div>
-      <div class="cnote"><input type="text" id="ciwaNote" value="${(d.note || '').replace(/"/g, '&quot;')}" placeholder="Note (optional)"></div>
-      <div class="cactions${d.kind === 'sleep' ? ' bigskip' : ''}">
-        <button class="cbtn-soft" id="ciwaSkip">Skip</button>
-        <button class="cbtn-go" id="ciwaNext">${anyChecked ? 'Next' : 'Nothing present · Save'}</button>
-      </div>`;
-  }
-
-  function ciwaStep2Html(d, ctxLine) {
     const total = ciwaTotal(d);
     const hard = ciwaIsHardStop(d);
     const constel = ciwaConstellation(d);
-    const set = loadCiwaSettings();
-    // Only the items ticked in step 1 get a scale, and the scaleless signals
-    // (tongue, jaw, breathing) are already answered by being ticked.
-    const rows = CIWA_ITEMS.concat(CIWA_PERSONAL).filter(it => d.checked[it.k] && it.max).map(it => {
-      const cur = d.scores[it.k] || 1;
+    const anyChecked = CIWA_ITEMS.concat(CIWA_PERSONAL).some(it => d.checked[it.k]);
+
+    const row = (it, first) => {
+      const cur = d.checked[it.k] ? (d.scores[it.k] || 1) : 0;
       const nums = [];
       for (let n = 1; n <= it.max; n++) {
         const danger = (it.plus && n === 4) || (it.k === 'orientation' && n >= 2);
         const label = it.plus && n === 4 ? '4+' : String(n);
         nums.push(`<button class="cnum${danger ? ' danger' : ''}${cur === n ? ' on' : ''}" data-ciwa-score="${it.k}" data-n="${n}">${label}</button>`);
       }
-      const desc = it.d ? (it.d(cur) || '') : '';
+      const desc = cur && it.d ? (it.d(cur) || '') : '';
       const dangerDesc = /hard stop/.test(desc);
-      return `<div class="crow">
-        <div class="rh"><div class="nm">${it.label}</div>${it.note ? `<div class="nt">${it.note}</div>` : ''}</div>
+      const ds = desc ? `<div class="ds set${dangerDesc ? ' danger' : ''}">${desc}</div>` : '<div class="ds">none</div>';
+      return `<div class="crow${first ? ' first' : ''}">
+        <div class="rh"><div class="nm">${it.chip || it.label}</div>${ds}</div>
         <div class="cscale">${nums.join('')}</div>
-        ${desc ? `<div class="cdesc${dangerDesc ? ' danger' : ''}">${desc}</div>` : ''}
       </div>`;
-    }).join('');
-    // The signals that are NOT in the total, restated beside it, so a low
-    // number is never read as "nothing happening".
-    const tags = CIWA_PERSONAL.filter(it => d.checked[it.k])
-      .map(it => it.max ? it.short + ' ' + (d.scores[it.k] || 1) : it.short)
-      .join(' · ');
+    };
+
+    const chip = (k, label) =>
+      `<button class="cchip${d.checked[k] ? ' on' : ''}" data-ciwa-chip="${k}">${label}</button>`;
+    const facChip = ([k, label]) =>
+      `<button class="cchip sm fac${d.factors[k] ? ' on' : ''}" data-ciwa-factor="${k}">${label}</button>`;
+
+    const ciwaRows = CIWA_ITEMS.filter(it => d.ciwaMore || CIWA_SHOWN.includes(it.k) || d.checked[it.k]);
+    const ciwaMore = ciwaRows.length < CIWA_ITEMS.length || d.ciwaMore
+      ? `<button class="cchip more wide" data-ciwa-more>${d.ciwaMore ? '− fewer items' : '+ ' + (CIWA_ITEMS.length - ciwaRows.length) + ' more items'}</button>` : '';
+
+    const sigAll = CIWA_PERSONAL.filter(it => d.sigMore || SIG_SHOWN.includes(it.k) || d.checked[it.k]);
+    const sigRows = sigAll.filter(it => it.max);
+    const sigChips = sigAll.filter(it => !it.max);
+    const sigMore = sigAll.length < CIWA_PERSONAL.length || d.sigMore
+      ? `<button class="cchip more wide" data-sig-more>${d.sigMore ? '− fewer signals' : '+ ' + (CIWA_PERSONAL.length - sigAll.length) + ' more signals'}</button>` : '';
+
     const tel = (set.contactNumber || '').replace(/[^0-9+]/g, '');
     const callLabel = set.contactName ? `Call ${escapeHtml(set.contactName)}` : 'Call for help';
     const hardLine = set.contactName ? `Dose now. Call ${escapeHtml(set.contactName)}.` : 'Dose now. Call for help.';
-    return `
-      <div class="chead"><h3>How strong?</h3><div class="ctotal ${ciwaBandClass(total)}">CIWA ${total}</div></div>
-      ${tags ? `<div class="ctags">${tags}</div>` : ''}
-      <div class="cctx">${ctxLine}</div>
-      ${hard ? `<div class="chard"><div class="t">${hardLine}</div>
-        ${tel ? `<a href="tel:${tel}">${callLabel}</a>` : `<a href="#" id="ciwaNoContact">Set a contact in Settings</a>`}</div>` : ''}
-      ${constel ? `<div class="cconst">Constellation: tactile ${ciwaScore(d, 'tactile')} + ${constel}. That's your dose signal, whatever the total says.</div>` : ''}
-      ${set.doseAt > 0 && total >= set.doseAt && !hard ? `<div class="cconst">CIWA ${total} is at or over your dose-at score of ${set.doseAt}.</div>` : ''}
-      ${rows}
+
+    // What the collapsed Detail line already holds, so he can see whether it
+    // needs opening at all.
+    const facSet = Object.keys(d.factors).filter(k => d.factors[k]).map(k => CIWA_FACTOR_LABELS[k] || k);
+    const detBits = [];
+    if (facSet.length) detBits.push(facSet.join(', ').toLowerCase());
+    if (String(d.hr || '').trim()) detBits.push(d.hr + ' bpm');
+    if ((d.note || '').trim()) detBits.push('note');
+    const detSummary = detBits.length ? detBits.join(' · ') : 'what you were doing · heart rate · note';
+
+    const detailOpen = `
+      <div class="cblock tight">
+        <div class="cq">What were you doing? <span class="opt">optional, pick all</span></div>
+        <div class="cchips row" data-row="fac" style="margin-top:8px">${CIWA_FACTORS.map(facChip).join('')}</div>
+      </div>
       <div class="cfield">
         <label>Heart rate <span>(optional)</span></label>
         <div class="cbox"><input type="number" inputmode="numeric" id="ciwaHr" value="${d.hr}" placeholder="0"><span class="u">bpm</span></div>
       </div>
-      <div class="cnote"><input type="text" id="ciwaNote" value="${(d.note || '').replace(/"/g, '&quot;')}" placeholder="Note (optional)"></div>
-      <div class="cactions">
-        <button class="cbtn-soft" id="ciwaBack">Back</button>
-        <button class="cbtn-go" id="ciwaSave">Save</button>
+      <div class="cnote"><input type="text" id="ciwaNote" value="${(d.note || '').replace(/"/g, '&quot;')}" placeholder="Note (optional)"></div>`;
+
+    return `
+      <div class="chead"><h3>What do you feel?</h3><div class="ctotal ${ciwaBandClass(total)}">CIWA ${total}</div></div>
+      <div class="cctx">${ctxLine}</div>
+      ${d.last ? `<div class="clast withsame"><div class="txt"><div class="h">Last check-in${d.minSinceLast != null ? ' · ' + fmtGap(d.minSinceLast) + ' ago' : ''}</div>${escapeHtml(ciwaLastText(d.last))}</div>
+      <button class="csame" id="ciwaSameAsLast">Same as last</button></div>` : ''}
+      ${hard ? `<div class="chard"><div class="t">${hardLine}</div>
+        ${tel ? `<a href="tel:${tel}">${callLabel}</a>` : `<a href="#" id="ciwaNoContact">Set a contact in Settings</a>`}</div>` : ''}
+      ${constel ? `<div class="cconst">Constellation: tactile ${ciwaScore(d, 'tactile')} + ${constel}. That's your dose signal, whatever the total says.</div>` : ''}
+      ${set.doseAt > 0 && total >= set.doseAt && !hard ? `<div class="cconst">CIWA ${total} is at or over your dose-at score of ${set.doseAt}.</div>` : ''}
+      <div class="chint">Tap a number. No number means none.</div>
+      ${ciwaRows.map((it, i) => row(it, i === 0)).join('')}
+      ${ciwaMore}
+      <div class="cgroup" style="margin-top:16px">My signals · not in the total</div>
+      ${sigRows.map((it, i) => row(it, i === 0)).join('')}
+      ${sigChips.length ? `<div class="cchips row" data-row="sig" style="margin-top:12px">${sigChips.map(it => chip(it.k, it.label)).join('')}</div>` : ''}
+      ${sigMore}
+      <button class="cdet" data-ciwa-detail><span>${d.detail ? 'Detail' : 'Add detail'}</span><span class="c">${d.detail ? 'tap to hide' : escapeHtml(detSummary)}</span></button>
+      ${d.detail ? detailOpen : ''}
+      <div class="cactions${d.kind === 'sleep' ? ' bigskip' : ''}">
+        <button class="cbtn-soft" id="ciwaSkip">Skip</button>
+        <button class="cbtn-go" id="ciwaSave">${anyChecked ? 'Save · CIWA ' + total : 'Nothing present · Save'}</button>
       </div>`;
   }
 
@@ -1644,7 +1657,6 @@
     };
     const hr = parseInt(d.hr, 10);
     if (hr > 0) out.hr = hr;
-    if (d.stage > 0) out.stage = d.stage;
     if (d.minSinceGhb != null) out.minSinceGhb = d.minSinceGhb;
     if (d.minSinceStim != null) out.minSinceStim = d.minSinceStim;
     // Meal timing is no longer saved (2026-10-17): meal-linked short gaps
@@ -1708,38 +1720,25 @@
         renderCiwaSheet();
         return;
       }
-      const stage = t.closest('[data-ciwa-stage]');
-      if (stage) {
-        const n = Number(stage.dataset.ciwaStage);
-        d.stage = d.stage === n ? 0 : n;
-        renderCiwaSheet();
-        // The stage is the last symptom he answers, so picking one brings the
-        // "going on" question and Next into view. Clearing a stage stays put.
-        if (d.stage) body.parentElement.scrollTo({ top: body.parentElement.scrollHeight, behavior: 'smooth' });
-        return;
-      }
+      if (t.closest('[data-ciwa-detail]')) { d.detail = !d.detail; renderCiwaSheet(); return; }
       const num = t.closest('[data-ciwa-score]');
       if (num) {
-        d.scores[num.dataset.ciwaScore] = Number(num.dataset.n);
+        // v80: the number is the tick. Tapping the number already on clears
+        // the row back to none, so "I got it wrong" is one tap, not two.
+        const k = num.dataset.ciwaScore, n = Number(num.dataset.n);
+        if (d.checked[k] && (d.scores[k] || 1) === n) { delete d.checked[k]; delete d.scores[k]; }
+        else { d.checked[k] = true; d.scores[k] = n; }
         renderCiwaSheet();
         return;
       }
       if (t.closest('#ciwaSameAsLast')) { ciwaApplyLast(); return; }
       if (t.closest('#ciwaSkip')) { skipCiwaKeepNote(); return; }
-      if (t.closest('#ciwaBack')) { d.step = 1; renderCiwaSheet(); return; }
       if (t.closest('#ciwaSave')) { saveCiwa(); return; }
       if (t.closest('#ciwaNoContact')) {
         ev.preventDefault();
         closeCiwaSheet();
         show('settings');
         return;
-      }
-      if (t.closest('#ciwaNext')) {
-        // With nothing ticked there is no second step to show: no scores to
-        // give and no scale rows to render, so Next saves a clean zero.
-        const anyScalable = CIWA_ITEMS.concat(CIWA_PERSONAL).some(it => d.checked[it.k] && it.max);
-        if (!anyScalable) saveCiwa();
-        else { d.step = 2; renderCiwaSheet(); }
       }
     });
     // Typed fields live outside the re-render (a re-render on every keystroke
@@ -2318,7 +2317,6 @@
 
     const ciwaSet = loadCiwaSettings();
     document.getElementById('setCiwaDoseAt').value = ciwaSet.doseAt > 0 ? ciwaSet.doseAt : '';
-    document.getElementById('setCiwaStagePoint').value = ciwaSet.stagePoint;
     document.getElementById('setCiwaContactName').value = ciwaSet.contactName;
     document.getElementById('setCiwaContactNumber').value = ciwaSet.contactNumber;
     document.getElementById('setMedMax').value = medMaxMg > 0 ? medMaxMg : '';
@@ -2439,10 +2437,8 @@
 
     // Clamped rather than rejected: a dose point outside 1-5 would index past
     // the end of the stage strip and show "undefined" in the prompt.
-    const stagePoint = Math.min(5, Math.max(1, parseInt(document.getElementById('setCiwaStagePoint').value, 10) || 4));
     localStorage.setItem(CIWA_KEY, JSON.stringify({
       doseAt: parseInt(document.getElementById('setCiwaDoseAt').value, 10) || 0,
-      stagePoint,
       contactName: (document.getElementById('setCiwaContactName').value || '').trim(),
       contactNumber: (document.getElementById('setCiwaContactNumber').value || '').trim(),
     }));
