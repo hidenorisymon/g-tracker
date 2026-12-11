@@ -707,6 +707,13 @@
   .smh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
   .smh .nm{font-size:14px;font-weight:700;}
   .smh .mg{font-family:var(--mono);font-size:12px;color:var(--mut);}
+  /* v81: minus/plus on a dose box, so splitting a tablet is two taps and
+     never a keyboard on the phone. Only rows with step:true get them. */
+  .smh .mg{display:inline-flex;align-items:center;gap:6px;}
+  .smstep{width:34px;height:34px;flex:0 0 34px;border-radius:17px;border:1.5px solid var(--hair);
+    background:var(--surface);color:var(--txt2);font:700 17px/1 var(--sans);cursor:pointer;
+    -webkit-tap-highlight-color:transparent;}
+  .smstep:active{background:var(--card);}
   .cchips.sm2{margin-bottom:10px;}
   .smwhy[hidden],.smother[hidden]{display:none;}
   .smother{width:100%;border:1px solid var(--hair);border-radius:12px;padding:10px 12px;margin-bottom:10px;
@@ -3395,7 +3402,9 @@
     ];
     // Clonazepam is always listed. Before CLONAZEPAM_FROM it is optional:
     // left blank, nothing is logged, so no "missed" piles up before it starts.
-    rows.push({ k: 'clonazepam', name: BENZO_NAME, mg: getBenzoMg(), optional: Date.now() < CLONAZEPAM_FROM });
+    // v81 (Symon, 2026-12-11): step:true puts minus/plus around the dose box.
+    // He splits the 2 mg tablet by what the day needs, so 0.5 steps and no keyboard.
+    rows.push({ k: 'clonazepam', name: BENZO_NAME, mg: getBenzoMg(), step: 0.5, stepMax: 4, optional: Date.now() < CLONAZEPAM_FROM });
     // Already logged since the last Wake, so a second entry isn't a guess.
     const wakeTs = Math.max(0, ...all.filter(e => isDoseEntry(e) && doseKind(e) === 'wake').map(e => e.timestamp));
     const doneAt = r => {
@@ -3407,7 +3416,7 @@
     };
     const rowHtml = r => `
       <div class="smrow" data-k="${r.k}">
-        <div class="smh"><span class="nm">${r.name}${doneAt(r)}</span><span class="mg"${r.noDose ? ' hidden' : ''}><input type="number" inputmode="decimal" step="any" min="0" class="smmg" data-k="${r.k}" value="${r.mg ? (r.k === 'clonidine' ? Math.round(r.mg * 10000) / 10 : r.mg) : ''}" placeholder="dose" style="width:64px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;background:var(--card);color:var(--txt)"> ${r.k === 'clonidine' ? 'mcg' : 'mg'}</span></div>
+        <div class="smh"><span class="nm">${r.name}${doneAt(r)}</span><span class="mg"${r.noDose ? ' hidden' : ''}>${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="-1" aria-label="Lower the dose">&minus;</button>` : ''}<input type="number" inputmode="decimal" step="any" min="0" class="smmg" data-k="${r.k}" value="${r.mg ? (r.k === 'clonidine' ? Math.round(r.mg * 10000) / 10 : r.mg) : ''}" placeholder="dose" style="width:64px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;background:var(--card);color:var(--txt)">${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="1" aria-label="Raise the dose">+</button>` : ''} ${r.k === 'clonidine' ? 'mcg' : 'mg'}</span></div>
         <div class="cchips sm2">
           <button class="cchip sm" data-q="sm-ans" data-k="${r.k}" data-v="1">Taken</button>
           <button class="cchip sm" data-q="sm-ans" data-k="${r.k}" data-v="0">Skipped</button>
@@ -3481,6 +3490,13 @@
       if (t === 'future') { showToast("Can't log a future time"); return; }
       st.when = t;
     }
+    // v81: snapshot every dose box now, for the same reason v76 snapshots the
+    // Time box: the "Log another?" ask rewrites #quickBody, and after that the
+    // inputs no longer exist to read.
+    st.mgSnap = st.mgSnap || {};
+    document.querySelectorAll('#quickBody .smmg').forEach(el => {
+      if (el.value !== '') st.mgSnap[el.dataset.k] = el.value;
+    });
     const all = await getAllData();
     const benzoRow = st.rows.find(r => r.k === 'clonazepam');
     // Same guard the Clonazepam tile had: a second one the same day is
@@ -3514,8 +3530,8 @@
     // Clonidine is typed in mcg and stored in mg. The edit only changes
     // tonight's log; the default stays in Settings (his pick B2).
     const rows = st.rows.map(r => {
-      const el = document.querySelector(`#quickBody .smmg[data-k="${r.k}"]`);
-      const v = el ? parseFloat(el.value) : NaN;
+      // v81: from the snapshot, not the DOM, so the ask cannot drop it.
+      const v = parseFloat(st.mgSnap ? st.mgSnap[r.k] : NaN);
       if (!(v > 0)) return r;
       const mg = r.k === 'clonidine' ? Math.round(v * 10) / 10000 : v;
       return { ...r, mg };
@@ -3726,6 +3742,15 @@
         quickState.otherText = { ...(quickState.otherText || {}), [ev.target.dataset.k]: ev.target.value.trim() };
         return;
       }
+      // v81 BUG FIX: a typed dose is remembered in state as it is typed. The
+      // "Log another?" ask replaces the sheet's HTML, so reading the box at
+      // save time found nothing and fell back to the Settings default: he
+      // typed 1 and 2 was logged. That ask only fires on a second dose the
+      // same day, which is exactly when he splits one, so it hit every split.
+      if (quickState && quickState.mode === 'smeds' && ev.target.classList.contains('smmg')) {
+        quickState.mgSnap = { ...(quickState.mgSnap || {}), [ev.target.dataset.k]: ev.target.value };
+        return;
+      }
       if (!quickState || quickState.mode !== 'bp' || !ev.target.classList.contains('bpin')) return;
       bpAutoAdvance(ev.target);
       paintBpSheet();
@@ -3792,6 +3817,26 @@
       if (q === 'save-bp') { await saveBp(); return; }
       if (q === 'sm-sleepy') { const n = Number(btn.dataset.v); quickState.sleepiness = quickState.sleepiness === n ? null : n; paintSleepMeds(); return; }
       if (q === 'sm-ans') { quickState.ans[btn.dataset.k] = btn.dataset.v === '1'; paintSleepMeds(); return; }
+      // v81: minus/plus on a dose box. Steps by the row's own step (0.5 for
+      // Clonazepam), floors at 0 and stops at stepMax, and writes straight to
+      // state as well as the box so the ask can never lose it.
+      if (q === 'sm-step') {
+        const k = btn.dataset.k, row = quickState.rows.find(r => r.k === k);
+        const el = document.querySelector(`#quickBody .smmg[data-k="${k}"]`);
+        if (!row || !el) return;
+        const step = row.step > 0 ? row.step : 0.5;
+        const cur = parseFloat(el.value);
+        let next = (isNaN(cur) ? 0 : cur) + step * Number(btn.dataset.d);
+        next = Math.round(next / step) * step;
+        // Floors at one step, not 0: a 0 in the box means "no dose typed" and
+        // falls back to the Settings default, so letting minus reach 0 would
+        // quietly log 2 mg. Not taking it is the Skipped button, not a 0.
+        if (next < step) next = step;
+        if (row.stepMax > 0 && next > row.stepMax) next = row.stepMax;
+        el.value = Math.round(next * 1000) / 1000;
+        quickState.mgSnap = { ...(quickState.mgSnap || {}), [k]: el.value };
+        return;
+      }
       if (q === 'sm-why') {
         const k = btn.dataset.k;
         quickState.why[k] = quickState.why[k] === btn.dataset.v ? null : btn.dataset.v;
