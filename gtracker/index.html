@@ -741,6 +741,19 @@
   .cgroup.withless .cchip.more{height:28px;min-width:44px;font-size:16px;letter-spacing:0;}
   .cblock.tight{padding-top:10px;margin-bottom:12px;}
   .cq .opt{font-weight:400;color:var(--mut);font-size:11.5px;}
+  /* v82 (Symon, 2026-12-15): Same as last sits in the header beside the CIWA
+     box, same height; the last-check-in box and the dose context line are gone. */
+  .chead{align-items:center;margin-bottom:14px;}
+  .csame.hd{width:auto;flex:none;height:auto;margin:0;padding:5px 11px;border-radius:10px;
+    font-size:12.5px;line-height:1.35;white-space:nowrap;}
+  /* v82: palpitations and low mood side by side, legend under the pair. */
+  .csigpair{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:10px;}
+  .csigpair .sp{min-width:0;}
+  .csigpair .sp .nm{font-size:14px;font-weight:700;margin-bottom:9px;}
+  .csigpair .sp .cscale{flex-wrap:nowrap;}
+  .csigpair .sp .cnum{min-width:0;flex:1 1 0;padding:0;}
+  .csiglegend{margin-top:10px;font-size:12px;line-height:1.5;color:var(--mut);}
+  .csiglegend b{color:var(--txt2);font-weight:700;}
   .ctotal{font-family:var(--mono);font-size:13px;font-weight:700;padding:5px 11px;border-radius:10px;flex:none;}
   .ctotal.grn{background:rgba(26,160,111,.12);color:#146e4d;}
   .ctotal.amb{background:rgba(209,144,42,.14);color:#7d520f;}
@@ -1338,11 +1351,10 @@
   // v79 (Symon, 2026-12-05): his five are anxiety, tremor, tactile, headache
   // and palpitations (palp lives in SIG_SHOWN). The rest wait behind +.
   const CIWA_SHOWN = ['anxiety', 'tremor', 'tactile', 'headache'];
-  const SIG_SHOWN = ['jaw', 'palp', 'mood'];
+  // v82 (Symon, 2026-12-15): tongue salivating, jaw tightening and labored
+  // breathing are off the sheet. Old entries still render them in History.
+  const SIG_SHOWN = ['palp', 'mood'];
   const CIWA_PERSONAL = [
-    { k: 'tongue', label: 'Tongue salivating', short: 'tongue' },
-    { k: 'jaw',    label: 'Jaw tightening', short: 'jaw' },
-    { k: 'breathing', label: 'Labored breathing', short: 'breathing', hardStop: true },
     { k: 'palp',   label: 'Palpitations', max: 3, short: 'palp', note: 'not in CIWA total',
       d: n => ({ 1: 'Aware of heartbeat', 2: 'Pounding or fluttering', 3: 'Constant or skipping' })[n] },
     // v64 (Symon, 2026-11-13): overall low mood (anxiety, task paralysis, flat),
@@ -1606,29 +1618,41 @@
 
     // What the collapsed Detail line already holds, so he can see whether it
     // needs opening at all.
-    const facSet = Object.keys(d.factors).filter(k => d.factors[k]).map(k => CIWA_FACTOR_LABELS[k] || k);
-    const detBits = [];
-    if (facSet.length) detBits.push(facSet.join(', ').toLowerCase());
-    if (String(d.hr || '').trim()) detBits.push(d.hr + ' bpm');
-    if ((d.note || '').trim()) detBits.push('note');
-    const detSummary = detBits.length ? detBits.join(' · ') : 'what you were doing · heart rate · note';
+    const detSummary = (d.note || '').trim() ? 'note added' : 'note';
 
-    const detailOpen = `
-      <div class="cblock tight">
+    // v82 (Symon, 2026-12-15): "What were you doing" is always on the sheet,
+    // the heart rate field is gone, and only the note sits behind Detail.
+    const facBlock = `
+      <div class="cblock tight" style="margin-top:18px">
         <div class="cq">What were you doing? <span class="opt">optional, pick all</span></div>
         <div class="cchips row" data-row="fac" style="margin-top:8px">${CIWA_FACTORS.map(facChip).join('')}</div>
-      </div>
-      <div class="cfield">
-        <label>Heart rate <span>(optional)</span></label>
-        <div class="cbox"><input type="number" inputmode="numeric" id="ciwaHr" value="${d.hr}" placeholder="0"><span class="u">bpm</span></div>
-      </div>
+      </div>`;
+
+    // v82: palpitations and low mood share one row, legend underneath.
+    const sigPair = (rows) => {
+      if (!rows.length) return '';
+      const cells = rows.map(it => {
+        const cur = d.checked[it.k] ? (d.scores[it.k] || 1) : 0;
+        const nums = [];
+        for (let n = 1; n <= it.max; n++)
+          nums.push(`<button class="cnum${cur === n ? ' on' : ''}" data-ciwa-score="${it.k}" data-n="${n}">${n}</button>`);
+        return `<div class="sp"><div class="nm">${it.chip || it.label}</div><div class="cscale">${nums.join('')}</div></div>`;
+      }).join('');
+      const leg = rows.map(it => {
+        const cur = d.checked[it.k] ? (d.scores[it.k] || 1) : 0;
+        const desc = cur && it.d ? (it.d(cur) || '') : 'none';
+        return `<div><b>${it.chip || it.label}</b> · ${desc}</div>`;
+      }).join('');
+      return `<div class="csigpair">${cells}</div><div class="csiglegend">${leg}</div>`;
+    };
+
+    const detailOpen = `
       <div class="cnote"><input type="text" id="ciwaNote" value="${(d.note || '').replace(/"/g, '&quot;')}" placeholder="Note (optional)"></div>`;
 
     return `
-      <div class="chead"><h3>What do you feel?</h3><div class="ctotal ${ciwaBandClass(total)}">CIWA ${total}</div></div>
-      <div class="cctx">${ctxLine}</div>
-      ${d.last ? `<div class="clast withsame"><div class="txt"><div class="h">Last check-in${d.minSinceLast != null ? ' · ' + fmtGap(d.minSinceLast) + ' ago' : ''}</div>${escapeHtml(ciwaLastText(d.last))}</div>
-      <button class="csame" id="ciwaSameAsLast">Same as last</button></div>` : ''}
+      <div class="chead"><h3>What do you feel?</h3>
+      ${d.last ? `<button class="csame hd" id="ciwaSameAsLast">Same as last</button>` : ''}
+      <div class="ctotal ${ciwaBandClass(total)}">CIWA ${total}</div></div>
       ${hard ? `<div class="chard"><div class="t">${hardLine}</div>
         ${tel ? `<a href="tel:${tel}">${callLabel}</a>` : `<a href="#" id="ciwaNoContact">Set a contact in Settings</a>`}</div>` : ''}
       ${constel ? `<div class="cconst">Constellation: tactile ${ciwaScore(d, 'tactile')} + ${constel}. That's your dose signal, whatever the total says.</div>` : ''}
@@ -1637,9 +1661,10 @@
       ${ciwaRows.map((it, i) => row(it, i === 0)).join('')}
       ${ciwaMore}
       <div class="cgroup" style="margin-top:16px">My signals · not in the total</div>
-      ${sigRows.map((it, i) => row(it, i === 0)).join('')}
+      ${sigPair(sigRows)}
       ${sigChips.length ? `<div class="cchips row" data-row="sig" style="margin-top:12px">${sigChips.map(it => chip(it.k, it.label)).join('')}</div>` : ''}
       ${sigMore}
+      ${facBlock}
       <button class="cdet" data-ciwa-detail><span>${d.detail ? 'Detail' : 'Add detail'}</span><span class="c">${d.detail ? 'tap to hide' : escapeHtml(detSummary)}</span></button>
       ${d.detail ? detailOpen : ''}
       <div class="cactions${d.kind === 'sleep' ? ' bigskip' : ''}">
