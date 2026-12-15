@@ -664,7 +664,7 @@
   .cchip{height:36px;padding:0 13px;border-radius:18px;border:1.5px solid var(--hair);background:var(--surface);
     color:var(--txt2);font-size:13px;font-weight:600;font-family:var(--sans);cursor:pointer;}
   .cchip.on{border-color:var(--ink);background:var(--ink);color:#fff;}
-  .cchip.sm{height:34px;padding:0 12px;border-radius:17px;font-size:12.5px;}
+  .cchip.sm{height:30px;padding:0 9px;border-radius:15px;font-size:11.5px;}
   /* Factors are context, not symptoms, so they answer in blue rather than
      joining the black "I feel this" chips above them. */
   .cchip.fac.on{border-color:#2a5fc4;background:#eaf0fb;color:#1f4a9c;}
@@ -703,18 +703,26 @@
   .bpflag.amb{background:#fcf2e0;color:#7d520f;font-weight:600;}
   .bpflag.red{background:#fbeaea;color:#a33636;font-weight:700;border:1.5px solid #c94a4a;}
   .tlciwa.amb{background:#fcf2e0;color:#7d520f;font-weight:600;}
-  .smrow{border-top:1px solid var(--line2);padding-top:12px;margin-bottom:6px;}
-  .smh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
-  .smh .nm{font-size:14px;font-weight:700;}
+  /* v83 (Symon, 2026-12-16): the sheet got long once Doxycycline added two
+     more rows, so a row is now one line where the phone has room for it:
+     name and dose on the left, Taken/Skipped on the right, and they wrap to
+     two lines by themselves when they do not fit. */
+  .smrow{border-top:1px solid var(--line2);padding-top:9px;margin-bottom:3px;
+    display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .smh{display:flex;align-items:center;margin-bottom:0;
+    flex:0 1 auto;min-width:min-content;gap:6px;}
+  .smh .nm{font-size:13.5px;font-weight:700;}
   .smh .mg{font-family:var(--mono);font-size:12px;color:var(--mut);}
   /* v81: minus/plus on a dose box, so splitting a tablet is two taps and
      never a keyboard on the phone. Only rows with step:true get them. */
   .smh .mg{display:inline-flex;align-items:center;gap:6px;}
-  .smstep{width:34px;height:34px;flex:0 0 34px;border-radius:17px;border:1.5px solid var(--hair);
+  .smstep{width:28px;height:28px;flex:0 0 28px;border-radius:14px;border:1.5px solid var(--hair);
     background:var(--surface);color:var(--txt2);font:700 17px/1 var(--sans);cursor:pointer;
     -webkit-tap-highlight-color:transparent;}
   .smstep:active{background:var(--card);}
-  .cchips.sm2{margin-bottom:10px;}
+  .cchips.sm2{margin-bottom:0;flex:0 0 auto;gap:6px;margin-left:auto;}
+  .smwhy{flex:0 0 100%;}
+  .smwhy .cchips.sm2{margin:2px 0 6px;flex-wrap:wrap;}
   .smwhy[hidden],.smother[hidden]{display:none;}
   .smother{width:100%;border:1px solid var(--hair);border-radius:12px;padding:10px 12px;margin-bottom:10px;
     font-family:var(--sans);color:var(--ink);background:var(--bg);}
@@ -3396,6 +3404,12 @@
   // what was actually taken instead of assuming it.
   // Clonazepam joins on Oct 12, or earlier if one has already been logged.
   const CLONAZEPAM_FROM = new Date('2026-10-12T00:00:00').getTime();
+  // v83 (Symon, 2026-12-16): Doxycycline 100 mg twice a day, clinic course
+  // started Fri 2026-12-11, 7th and last day Thu 2026-12-17. AM and PM are
+  // two separate rows so a half-done day is visible. The rows disappear by
+  // themselves after Fri 12-18, which leaves one grace day for backfilling;
+  // entries already logged keep showing in history as usual.
+  const DOXY_UNTIL = new Date('2026-12-19T00:00:00').getTime();
   const SM_REASONS = ['Already drowsy', 'Forgot', 'Ran out', 'Other'];
   const SLEEPINESS = { 1: 'Alert', 2: 'Heavy-eyed', 3: 'Falling asleep' };
 
@@ -3414,12 +3428,20 @@
     const rows = [
       // Clonidine left the list 2026-10-31 (Symon stopped it); old entries
       // still show and edit as before.
-      { k: 'quetiapine', name: 'Quetiapine', mg: taperPlan.quetiapineMg || null },
+      // v83 (Symon, 2026-12-16): minus/plus here too, half a 25 mg tablet a
+      // tap, so 12.5 is two taps and never the keyboard. The buttons stop at
+      // 25, which is the written order (Doc Rowalt, 2026-11-25); typing still
+      // takes any number.
+      { k: 'quetiapine', name: 'Quetiapine', mg: taperPlan.quetiapineMg || null, step: 12.5, stepMax: 25 },
       // Atomoxetine (Doc Rowalt, 2026-11-14): non-stimulant, 'sleepmed' type
       // like the others, so it never reaches the methylphenidate total.
       { k: 'atomoxetine', name: 'Atomoxetine', mg: taperPlan.atomoxetineMg || null },
       // Agomelatine 25 mg (Doc Rowalt, 2026-11-25): 'sleepmed' type like Quetiapine.
       { k: 'agomelatine', name: 'Agomelatine', mg: taperPlan.agomelatineMg || null },
+      ...(Date.now() < DOXY_UNTIL ? [
+        { k: 'doxyam', name: 'Doxycycline AM', mg: 100 },
+        { k: 'doxypm', name: 'Doxycycline PM', mg: 100 },
+      ] : []),
       // Any-time meds (Symon, 2026-10-31): the sheet is "Meds", not just
       // sleep. Same 'sleepmed' type, so they never reach a stimulant total.
       // Betahistine left the list 2026-11-15 (Symon's ask); old entries still show.
@@ -3428,8 +3450,10 @@
     // Clonazepam is always listed. Before CLONAZEPAM_FROM it is optional:
     // left blank, nothing is logged, so no "missed" piles up before it starts.
     // v81 (Symon, 2026-12-11): step:true puts minus/plus around the dose box.
-    // He splits the 2 mg tablet by what the day needs, so 0.5 steps and no keyboard.
-    rows.push({ k: 'clonazepam', name: BENZO_NAME, mg: getBenzoMg(), step: 0.5, stepMax: 4, optional: Date.now() < CLONAZEPAM_FROM });
+    // v83 (Symon, 2026-12-16): the step is a whole mg, half the 2 mg tablet,
+    // so the buttons land on 1 and 2, which is every dose he has logged since
+    // 12-06. Typing still takes 1.5 on a day that needs it.
+    rows.push({ k: 'clonazepam', name: BENZO_NAME, mg: getBenzoMg(), step: 1, stepMax: 4, optional: Date.now() < CLONAZEPAM_FROM });
     // Already logged since the last Wake, so a second entry isn't a guess.
     const wakeTs = Math.max(0, ...all.filter(e => isDoseEntry(e) && doseKind(e) === 'wake').map(e => e.timestamp));
     const doneAt = r => {
@@ -3441,7 +3465,7 @@
     };
     const rowHtml = r => `
       <div class="smrow" data-k="${r.k}">
-        <div class="smh"><span class="nm">${r.name}${doneAt(r)}</span><span class="mg"${r.noDose ? ' hidden' : ''}>${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="-1" aria-label="Lower the dose">&minus;</button>` : ''}<input type="number" inputmode="decimal" step="any" min="0" class="smmg" data-k="${r.k}" value="${r.mg ? (r.k === 'clonidine' ? Math.round(r.mg * 10000) / 10 : r.mg) : ''}" placeholder="dose" style="width:64px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;background:var(--card);color:var(--txt)">${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="1" aria-label="Raise the dose">+</button>` : ''} ${r.k === 'clonidine' ? 'mcg' : 'mg'}</span></div>
+        <div class="smh"><span class="nm">${r.name}${doneAt(r)}</span><span class="mg"${r.noDose ? ' hidden' : ''}>${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="-1" aria-label="Lower the dose">&minus;</button>` : ''}<input type="number" inputmode="decimal" step="any" min="0" class="smmg" data-k="${r.k}" value="${r.mg ? (r.k === 'clonidine' ? Math.round(r.mg * 10000) / 10 : r.mg) : ''}" placeholder="dose" style="width:48px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;background:var(--card);color:var(--txt)">${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="1" aria-label="Raise the dose">+</button>` : ''} ${r.step ? '' : (r.k === 'clonidine' ? 'mcg' : 'mg')}</span></div>
         <div class="cchips sm2">
           <button class="cchip sm" data-q="sm-ans" data-k="${r.k}" data-v="1">Taken</button>
           <button class="cchip sm" data-q="sm-ans" data-k="${r.k}" data-v="0">Skipped</button>
