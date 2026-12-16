@@ -664,7 +664,7 @@
   .cchip{height:36px;padding:0 13px;border-radius:18px;border:1.5px solid var(--hair);background:var(--surface);
     color:var(--txt2);font-size:13px;font-weight:600;font-family:var(--sans);cursor:pointer;}
   .cchip.on{border-color:var(--ink);background:var(--ink);color:#fff;}
-  .cchip.sm{height:30px;padding:0 9px;border-radius:15px;font-size:11.5px;}
+  .cchip.sm{height:30px;padding:0 8px;border-radius:15px;font-size:11px;white-space:nowrap;}
   /* Factors are context, not symptoms, so they answer in blue rather than
      joining the black "I feel this" chips above them. */
   .cchip.fac.on{border-color:#2a5fc4;background:#eaf0fb;color:#1f4a9c;}
@@ -703,25 +703,44 @@
   .bpflag.amb{background:#fcf2e0;color:#7d520f;font-weight:600;}
   .bpflag.red{background:#fbeaea;color:#a33636;font-weight:700;border:1.5px solid #c94a4a;}
   .tlciwa.amb{background:#fcf2e0;color:#7d520f;font-weight:600;}
-  /* v83 (Symon, 2026-12-16): the sheet got long once Doxycycline added two
-     more rows, so a row is now one line where the phone has room for it:
-     name and dose on the left, Taken/Skipped on the right, and they wrap to
-     two lines by themselves when they do not fit. */
-  .smrow{border-top:1px solid var(--line2);padding-top:9px;margin-bottom:3px;
-    display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
-  .smh{display:flex;align-items:center;margin-bottom:0;
-    flex:0 1 auto;min-width:min-content;gap:6px;}
-  .smh .nm{font-size:13.5px;font-weight:700;}
-  .smh .mg{font-family:var(--mono);font-size:12px;color:var(--mut);}
+  /* v84 (Symon, 2026-12-16): the sheet read as messy because three things
+     fought over one line. Atomoxetine's "taken 3:48 AM" pushed its own chips
+     onto a second row while every other row stayed on one, and the dose box
+     sat at a different x on the rows that have minus/plus. A row is now a
+     fixed three-column grid, so names, dose boxes and chips each line up in
+     their own column no matter what the row holds. */
+  .smrow{border-top:1px solid var(--line2);padding:9px 0 2px;margin:0;
+    display:grid;grid-template-columns:minmax(0,1fr) auto auto;
+    column-gap:8px;row-gap:4px;align-items:center;}
+  .smh{display:flex;flex-direction:column;gap:1px;min-width:0;}
+  /* overflow-wrap keeps a one-word name like Quetiapine wrapping instead of
+     clipping on a narrow phone; at 390 px nothing wraps at all. */
+  .smh .nm{font-size:13px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;}
+  /* The "taken 3:48 AM" note sits UNDER the name, not beside it, so a row
+     that is already logged is exactly as wide as one that is not. */
+  .smh .nm small{display:block;font-size:10.5px;line-height:1.3;}
   /* v81: minus/plus on a dose box, so splitting a tablet is two taps and
-     never a keyboard on the phone. Only rows with step:true get them. */
-  .smh .mg{display:inline-flex;align-items:center;gap:6px;}
-  .smstep{width:28px;height:28px;flex:0 0 28px;border-radius:14px;border:1.5px solid var(--hair);
-    background:var(--surface);color:var(--txt2);font:700 17px/1 var(--sans);cursor:pointer;
-    -webkit-tap-highlight-color:transparent;}
+     never a keyboard on the phone. Rows without step:true keep the two slots
+     empty rather than dropping them, which is what keeps every dose box in
+     the same column down the sheet. */
+  .smdose{display:grid;grid-template-columns:26px 46px 26px;
+    gap:4px;align-items:center;}
+  /* The unit is written once in the sheet's own subtitle, so a row only
+     carries it when it is NOT mg. Today that is clonidine alone, and it is
+     the one place where a silently wrong unit would matter. */
+  .smdose.u{grid-template-columns:26px 46px 26px auto;}
+  .smdose[hidden]{display:none;}
+  .smmg{width:100%;min-width:0;text-align:right;border:1px solid var(--line);
+    border-radius:8px;padding:4px 5px;font-family:var(--mono);font-size:12.5px;
+    background:var(--card);color:var(--txt);}
+  .smmg::placeholder{font-size:9.5px;}
+  .smunit{font-family:var(--mono);font-size:10.5px;color:var(--mut);}
+  .smstep{width:26px;height:26px;border-radius:13px;border:1.5px solid var(--hair);
+    background:var(--surface);color:var(--txt2);font:700 16px/1 var(--sans);cursor:pointer;
+    -webkit-tap-highlight-color:transparent;padding:0;}
   .smstep:active{background:var(--card);}
-  .cchips.sm2{margin-bottom:0;flex:0 0 auto;gap:6px;margin-left:auto;}
-  .smwhy{flex:0 0 100%;}
+  .cchips.sm2{margin:0;gap:5px;flex-wrap:nowrap;}
+  .smwhy{grid-column:1/-1;}
   .smwhy .cchips.sm2{margin:2px 0 6px;flex-wrap:wrap;}
   .smwhy[hidden],.smother[hidden]{display:none;}
   .smother{width:100%;border:1px solid var(--hair);border-radius:12px;padding:10px 12px;margin-bottom:10px;
@@ -3465,7 +3484,8 @@
     };
     const rowHtml = r => `
       <div class="smrow" data-k="${r.k}">
-        <div class="smh"><span class="nm">${r.name}${doneAt(r)}</span><span class="mg"${r.noDose ? ' hidden' : ''}>${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="-1" aria-label="Lower the dose">&minus;</button>` : ''}<input type="number" inputmode="decimal" step="any" min="0" class="smmg" data-k="${r.k}" value="${r.mg ? (r.k === 'clonidine' ? Math.round(r.mg * 10000) / 10 : r.mg) : ''}" placeholder="dose" style="width:48px;text-align:right;border:1px solid var(--line);border-radius:8px;padding:4px 6px;font:inherit;background:var(--card);color:var(--txt)">${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="1" aria-label="Raise the dose">+</button>` : ''} ${r.step ? '' : (r.k === 'clonidine' ? 'mcg' : 'mg')}</span></div>
+        <div class="smh"><span class="nm">${r.name}${doneAt(r)}</span></div>
+        <div class="smdose${r.k === 'clonidine' ? ' u' : ''}"${r.noDose ? ' hidden' : ''}>${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="-1" aria-label="Lower the dose">&minus;</button>` : '<span></span>'}<input type="number" inputmode="decimal" step="any" min="0" class="smmg" data-k="${r.k}" value="${r.mg ? (r.k === 'clonidine' ? Math.round(r.mg * 10000) / 10 : r.mg) : ''}" placeholder="dose">${r.step ? `<button type="button" class="smstep" data-q="sm-step" data-k="${r.k}" data-d="1" aria-label="Raise the dose">+</button>` : '<span></span>'}${r.k === 'clonidine' ? '<span class="smunit">mcg</span>' : ''}</div>
         <div class="cchips sm2">
           <button class="cchip sm" data-q="sm-ans" data-k="${r.k}" data-v="1">Taken</button>
           <button class="cchip sm" data-q="sm-ans" data-k="${r.k}" data-v="0">Skipped</button>
@@ -3478,7 +3498,7 @@
       </div>`;
     openQuick(`
       <div class="chead"><h3>Meds</h3></div>
-      <div class="qsub">Mark only what you took or skipped, then Save. Blank ones are not logged.</div>
+      <div class="qsub">Mark only what you took or skipped, then Save. Blank ones are not logged. Doses are in mg.</div>
       <div class="whenrow${medWhenPicked != null ? ' back' : ''}" style="margin:8px 0">
         <span>Time</span>
         <input type="datetime-local" id="smWhen" aria-label="Date and time taken" value="${toLocalInput(medWhenPicked != null ? medWhenPicked : Date.now())}" max="${toLocalInput(Date.now())}">
