@@ -3429,6 +3429,13 @@
   // themselves after Fri 12-18, which leaves one grace day for backfilling;
   // entries already logged keep showing in history as usual.
   const DOXY_UNTIL = new Date('2026-12-19T00:00:00').getTime();
+  // v85 (Symon, 2026-12-16): the day card lists PrEP and the doxycycline
+  // course too, so it answers "did I take everything today" without opening
+  // the sheet. These two dates keep the rows off days that came before the
+  // medicine existed: a July day should not read "PrEP: No". PrEP's first
+  // logged dose is 2026-11-03, the doxycycline course started 2026-12-11.
+  const PREP_FROM = new Date('2026-11-03T00:00:00').getTime();
+  const DOXY_FROM = new Date('2026-12-11T00:00:00').getTime();
   const SM_REASONS = ['Already drowsy', 'Forgot', 'Ran out', 'Other'];
   const SLEEPINESS = { 1: 'Alert', 2: 'Heavy-eyed', 3: 'Falling asleep' };
 
@@ -5894,6 +5901,13 @@
     const agSess = s.timeline.filter(e => e.type === 'sleepmed' && e.name === 'Agomelatine' && e.taken);
     const agSum = Math.round(agSess.reduce((a, e) => a + (Number(e.mg) || 0), 0) * 100) / 100;
     const dlRow = (k, v, cls) => `<div class="dlr"><span class="dk">${k}</span><span class="dv ${cls || ''}">${v}</span></div>`;
+    // v85 (Symon, 2026-12-16): PrEP and doxycycline on the day card.
+    const smTaken = n => s.timeline.filter(e => e.type === 'sleepmed' && e.name === n && e.taken);
+    const prepSess = smTaken('PrEP');
+    const dAmSess = smTaken('Doxycycline AM'), dPmSess = smTaken('Doxycycline PM');
+    const doxyOn = s.startTs >= DOXY_FROM && s.startTs < DOXY_UNTIL;
+    const doxyRow = (lbl, hit) => (hit.length || doxyOn)
+      ? dlRow(lbl, hit.length ? '✓' : 'No', hit.length ? 'yes' : 'no') : '';
     const dayLines = [
       dlRow('G', allow ? allow.text : `${fmtMl(s.totalDailyMl)} ml`, allow ? allow.level : ''),
       medMg > 0 ? dlRow('Methylphenidate', `${medMg} mg` + (medLeft === null ? '' : medLeft >= 0 ? ` <small>· ${mgNum(medLeft)} left</small>` : ` <small class="over">· ${mgNum(-medLeft)} over</small>`)
@@ -5901,6 +5915,13 @@
       dlRow('Clonazepam', clzSess.length ? `✓ ${clzSum} mg` + (clzSess.length > 1 ? ` <small>· ${clzSess.length} doses</small>` : '') : 'No', clzSess.length ? 'yes' : 'no'),
       dlRow('Atomoxetine', atSess.length ? `✓${atSum ? ' ' + atSum + ' mg' : ''}` : 'No', atSess.length ? 'yes' : 'no'),
       dlRow('Agomelatine', agSess.length ? `✓${agSum ? ' ' + agSum + ' mg' : ''}` : 'No', agSess.length ? 'yes' : 'no'),
+      // v85: PrEP is a daily, so it shows from the day it started onwards.
+      // The two doxycycline rows show on a day that logged one and on any
+      // day inside the course, then take themselves off the card.
+      (prepSess.length || s.startTs >= PREP_FROM)
+        ? dlRow('PrEP', prepSess.length ? '✓' : 'No', prepSess.length ? 'yes' : 'no') : '',
+      doxyRow('Doxycycline AM', dAmSess),
+      doxyRow('Doxycycline PM', dPmSess),
       s.nonStimCost > 0 ? dlRow('Non-stim cost', fmtPeso(s.nonStimCost)) : '',
       dlRow(s.isOpen ? 'Awake' : 'Session', fmtGap(Math.round(s.durationHours * 60))),
       !s.isOpen && s.sleepHours != null ? dlRow('Slept before', sleepText) : '',
