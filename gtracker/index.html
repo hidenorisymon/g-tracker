@@ -257,6 +257,12 @@
      are colour and, on row 3, the pill radius. */
   .btnrow{display:flex;gap:8px;margin-bottom:8px;}
   .btnrow.meds{margin-bottom:6px;}
+  .moodcard{background:var(--card);border-radius:14px;padding:12px 13px;box-shadow:var(--sh);margin-bottom:12px;}
+  .moodcard .mq{font-size:15px;font-weight:600;margin-bottom:9px;}
+  .moodcard .mq small{font-weight:400;font-size:12.5px;color:var(--muted);margin-left:5px;}
+  .moodcard .mrow{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;}
+  .moodcard button{font:inherit;color:inherit;background:transparent;border:1px solid var(--teal);border-radius:11px;padding:8px 2px;min-height:50px;font-size:17px;font-weight:600;}
+  .moodcard button span{display:block;font-size:11.5px;font-weight:400;color:var(--muted);margin-top:1px;}
   .whenrow{display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:13px;color:var(--muted);flex-wrap:wrap;}
   .whenrow input{border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit;background:var(--card);color:var(--txt);min-width:0;}
   .whenrow button{border:1px solid var(--line);border-radius:8px;padding:5px 10px;font:inherit;background:var(--card);color:var(--txt);}
@@ -894,6 +900,9 @@
 
     <!-- ============ LOG ============ -->
     <div class="view on" id="view-log">
+      <!-- v87 (Symon, 2026-12-22): mood about 20 min after a G dose. Shows
+           itself from 19 to 60 min after the newest dose, then goes away. -->
+      <div class="moodcard" id="moodCard" hidden></div>
       <div class="hero">
         <div class="dcol">
         <div class="dial" id="mbdial">
@@ -1144,7 +1153,7 @@
 
       <div class="setgroup">
         <div class="glabel">Notifications</div>
-        <div class="setrow stack"><div class="sk">Notification topic<small>ntfy topic. Each Concerta or Ritalin tap schedules a "BP Check" at its peak and a heads-up 15 min before it wears off (wear-off times below). Subscribe to this exact name in the ntfy app. Blank = off</small></div>
+        <div class="setrow stack"><div class="sk">Notification topic<small>ntfy topic. Each Concerta or Ritalin tap schedules a "BP Check" at its peak and a heads-up 15 min before it wears off (wear-off times below). Each dose schedules a "Mood now?" 20 min later. Subscribe to this exact name in the ntfy app. Blank = off</small></div>
           <div class="field cost full"><input type="text" id="setBpTopic" placeholder="tap New topic" autocapitalize="off" autocorrect="off" spellcheck="false"></div></div>
         <div class="setrow"><div class="sk"></div>
           <div style="display:flex;gap:8px"><button class="b pill" id="bpTopicNew" type="button">New topic</button><button class="b pill" id="bpTopicTest" type="button">Send test</button></div></div>
@@ -1837,7 +1846,8 @@
   // One grey line, in the order that matters most to least, so a glance down
   // the timeline reads as a trend. Old entries have a `trigger` instead of
   // factors; that maps across so they still say what was going on.
-  function ciwaSummary(e) {
+  function ciwaSummary(e) { return [ciwaSummaryBase(e), moodAfterText(e)].filter(Boolean).join(' · '); }
+  function ciwaSummaryBase(e) {
     const c = e.ciwa;
     if (!c) {
       const f = TRIGGER_TO_FACTOR[e.trigger];
@@ -3018,6 +3028,8 @@
       : custom ? `Custom dose ${fmtMl(ml)} ml`
       : kind === 'sleep' ? `Sleep dose ${fmtMl(ml)} ml`
       : `Logged ${fmtMl(ml)} ml`;
+    if (isMoodDose(entry)) scheduleBpForEntry(entry);
+    if (kind === 'sleep') bpQueue = bpQueue.then(() => cancelMoodNow(null));
     logDayIdx = null; // jump back to the live session after logging
     // The dose is already saved above. The CIWA sheet only annotates it
     // afterward and never gates or delays the save itself.
@@ -3682,7 +3694,7 @@
     localStorage.setItem(SESSION_KEY, 'false');
     saveData(all);
     logDayIdx = null;
-    bpQueue = bpQueue.then(() => cancelBenzoNow(null, true));
+    bpQueue = bpQueue.then(() => cancelBenzoNow(null, true)).then(() => cancelMoodNow(null));
     showToast('Sleep logged', () => undoLog(ts, prevSession));
     await paintRing();
     await renderLog();
@@ -4072,8 +4084,8 @@
   let bpQueue = Promise.resolve();
   // The wear-off heads-up rides the same queue and the same hooks, so every
   // tap, Undo, time edit and delete that moves a BP check moves it too.
-  function scheduleBpForEntry(e) { bpQueue = bpQueue.then(() => scheduleBpNow(e)).then(() => scheduleWearNow(e)).then(() => scheduleBenzoNow(e)); return bpQueue; }
-  function cancelBpReminders(tsList) { bpQueue = bpQueue.then(() => cancelBpNow(tsList)).then(() => cancelWearNow(tsList)).then(() => cancelBenzoNow(tsList)); return bpQueue; }
+  function scheduleBpForEntry(e) { bpQueue = bpQueue.then(() => scheduleBpNow(e)).then(() => scheduleWearNow(e)).then(() => scheduleBenzoNow(e)).then(() => scheduleMoodNow(e)); return bpQueue; }
+  function cancelBpReminders(tsList) { bpQueue = bpQueue.then(() => cancelBpNow(tsList)).then(() => cancelWearNow(tsList)).then(() => cancelBenzoNow(tsList)).then(() => cancelMoodNow(tsList)); return bpQueue; }
 
   async function scheduleBpNow(e) {
     const url = ntfyTopicUrl();
@@ -4138,6 +4150,84 @@
         fetch(url, { method: 'POST', body: `Ignore the BP Check due at ${clockText(r.at)}.`, headers: { 'Title': 'BP Check cancelled' } }).catch(() => {});
       }
     }
+  }
+
+  // ===== Mood after a dose, v87 (Symon, 2026-12-22) =====
+  // The check-in sheet records mood just BEFORE a dose. This asks once more
+  // MOOD_AFTER_MIN later: one notification, and a one-tap card on Home. Saved
+  // on the dose itself as moodAfter { v: 0 to 3, at }. Same 0 to 3 scale as Low
+  // mood. The notification stays generic: no drug name, no amount.
+  const MOOD_AFTER_MIN = 20;
+  const MOOD_CARD_UNTIL_MIN = 60;
+  const MOOD_REMIND_KEY = 'moodReminders';
+  function isMoodDose(e) { return !!e && (e.type === 'log' || e.type === 'rescue') && e.ml > 0; }
+  function moodRemList() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(MOOD_REMIND_KEY) || '[]'); } catch (e) {}
+    return list.filter(r => r.at > Date.now() - 2 * 3600000);
+  }
+  function saveMoodRemList(list) { try { localStorage.setItem(MOOD_REMIND_KEY, JSON.stringify(list)); } catch (e) {} }
+  async function scheduleMoodNow(e) {
+    if (!isMoodDose(e)) return;
+    const url = ntfyTopicUrl();
+    const at = e.timestamp + MOOD_AFTER_MIN * 60000;
+    if (!url || at < Date.now() + 60000 || at > Date.now() + 3 * 86400000) return;
+    // A newer dose replaces a check still waiting for the one before it.
+    await cancelMoodNow(null);
+    const rnd = new Uint8Array(8); crypto.getRandomValues(rnd);
+    const seq = 'mo' + [...rnd].map(b => b.toString(36).padStart(2, '0')).join('');
+    try {
+      const res = await fetch(`${url}/${seq}`, { method: 'POST', body: 'Open G Tracker and tap 0 to 3.',
+        headers: { 'Title': 'Mood now?', 'Tags': 'thought_balloon', 'At': String(Math.round(at / 1000)) } });
+      if (!res.ok) throw new Error(res.status);
+      saveMoodRemList([...moodRemList(), { seq, at, medTs: e.timestamp }]);
+    } catch (err) { showToast('Mood check not scheduled (offline?)'); }
+  }
+  // tsList: undone, deleted, moved or answered doses. null = every waiting one.
+  async function cancelMoodNow(tsList) {
+    const url = ntfyTopicUrl();
+    const gone = new Set(tsList || []);
+    const list = moodRemList();
+    const drop = list.filter(r => r.at > Date.now() && (tsList == null || gone.has(r.medTs)));
+    if (!drop.length) return;
+    saveMoodRemList(list.filter(r => !drop.includes(r)));
+    if (!url) return;
+    // A cancel that fails only means one spare "Mood now?", so no extra note.
+    for (const r of drop) { try { await fetch(`${url}/${r.seq}`, { method: 'DELETE' }); } catch (err) {} }
+  }
+  async function renderMoodCard() {
+    const el = document.getElementById('moodCard');
+    if (!el) return;
+    const now = Date.now();
+    const data = await getAllData();
+    let d = null;
+    data.forEach(e => { if (isMoodDose(e) && e.timestamp <= now && (!d || e.timestamp > d.timestamp)) d = e; });
+    const min = d ? Math.floor((now - d.timestamp) / 60000) : 0;
+    const slept = d && data.some(e => (e.type === 'sleep' || e.type === 'asleep') && e.timestamp > d.timestamp);
+    if (!d || d.moodAfter || slept || min < MOOD_AFTER_MIN - 1 || min > MOOD_CARD_UNTIL_MIN) { el.hidden = true; el.innerHTML = ''; return; }
+    const words = ['OK', 'A bit low', 'Low', 'Very low'];
+    el.innerHTML = `<div class="mq">Mood now?<small>${min} min after ${fmtMl(d.ml)} ml</small></div><div class="mrow">${words.map((w, i) => `<button data-mood="${i}">${i}<span>${w}</span></button>`).join('')}</div>`;
+    el.hidden = false;
+    el.querySelectorAll('button').forEach(b => b.addEventListener('click', () => saveMoodAfter(d.timestamp, Number(b.dataset.mood))));
+  }
+  async function saveMoodAfter(ts, v) {
+    const data = await getAllData();
+    const e = data.find(x => x.timestamp === ts);
+    if (!e) return;
+    e.moodAfter = { v, at: Date.now() };
+    saveData(data);
+    bpQueue = bpQueue.then(() => cancelMoodNow([ts]));
+    await refreshActiveView();
+    showToast('Mood ' + v + ' saved', async () => {
+      const all = await getAllData();
+      const x = all.find(y => y.timestamp === ts);
+      if (x) { delete x.moodAfter; saveData(all); }
+      await refreshActiveView();
+      showToast('Undone');
+    });
+  }
+  function moodAfterText(e) {
+    return e.moodAfter ? `mood ${e.moodAfter.v} after ${Math.max(0, Math.round((e.moodAfter.at - e.timestamp) / 60000))} min` : '';
   }
 
   // ===== Wear-off heads-up (ntfy) =====
@@ -4568,6 +4658,7 @@
   // The Log page is now actions + live session only — the per-day breakdown
   // it used to carry lives in History → Daily.
   async function renderLog() {
+    await renderMoodCard();
     await renderCurrentSession();
     await paintBpHint();
     await syncAwakeFlag();
@@ -4707,7 +4798,7 @@
     data.sort((a, b) => a.timestamp - b.timestamp);
     saveData(data);
     // A stimulant moved in time moves its BP reminder with it.
-    if (entry.type === 'med' && newTs !== editingTs) {
+    if ((entry.type === 'med' || isMoodDose(entry)) && newTs !== editingTs) {
       cancelBpReminders([editingTs]);
       scheduleBpForEntry({ ...entry, timestamp: newTs });
     }
@@ -5051,10 +5142,13 @@
     // PWA is backgrounded, so the ring, countdown and medication states can
     // all be minutes stale at the moment it comes back.
     bpReminderPrompt();
+    renderMoodCard();
+    setInterval(renderMoodCard, 20000);
     lockZoom();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) return;
       bpReminderPrompt();
+      renderMoodCard();
       silentBackupToGitHub();
       checkHeartRateMailbox();
       paintRing();
@@ -6090,13 +6184,13 @@
   // Same summary on the narrower Taper/History cards, where rows are single
   // lines, so it goes under the row rather than inside it.
   function ciwaSlHtml(e) {
-    if (!e.ciwa && !e.note) return '';
+    if (!e.ciwa && !e.note && !e.moodAfter) return '';
     const txt = ciwaSummary(e);
     return txt ? `<div class="slciwa">${escapeHtml(txt)}</div>` : '';
   }
 
   function ciwaSubHtml(e) {
-    if (!e.ciwa && !e.note) return '';
+    if (!e.ciwa && !e.note && !e.moodAfter) return '';
     const txt = ciwaSummary(e);
     if (!txt) return '';
     return `<div class="tlciwa${e.ciwa && e.ciwa.hardStop ? ' hard' : ''}">${escapeHtml(txt)}</div>`;
