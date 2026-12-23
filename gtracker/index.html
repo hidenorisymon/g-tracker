@@ -194,6 +194,9 @@
   #benzoPeak2 .tdv{font-family:var(--mono);font-size:12.5px;font-weight:600;white-space:nowrap;}
   #benzoPeak2 .tdv.ok{color:#3f8f5f;}
   #benzoPeak2 .tdv.no{color:#c08a3e;}
+  #benzoPeak2 .tdrow.lt{display:block;}
+  #benzoPeak2 .tdv.last{display:block;font-family:inherit;font-size:11.5px;line-height:1.3;margin-top:1px;}
+  #benzoPeak2 .tdv.last small{font-size:11px;font-weight:500;color:var(--mut);}
 
   /* ===== ACTIVE MEDICATION ROWS ===== */
   /* Outer .amed only clips; the sliding .body carries the visible card, so a
@@ -2649,6 +2652,24 @@
     return all.filter(e => e.type === 'benzo' && !e.missed && e.mg > 0).sort((a, b) => a.timestamp - b.timestamp);
   }
   const fmtMg = v => (Math.round(v * 100) / 100).toString();
+  // v88 (Symon, 2026-12-23): where a medicine is not taken yet this waking
+  // day, show when it was last taken instead of a bare "Not yet" or "No".
+  function lastTakenTs(all, name, before) {
+    let ts = 0;
+    for (const e of all) {
+      const hit = name === 'Clonazepam' ? (e.type === 'benzo' && !e.missed && e.mg > 0)
+        : (e.type === 'sleepmed' && e.name === name && e.taken);
+      if (hit && e.timestamp <= before && e.timestamp > ts) ts = e.timestamp;
+    }
+    return ts;
+  }
+  function lastTakenParts(ts) {
+    const d = new Date(ts), y = new Date(); y.setDate(y.getDate() - 1);
+    const day = d.toDateString() === new Date().toDateString() ? 'today'
+      : d.toDateString() === y.toDateString() ? 'yesterday'
+      : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return { day, time: d.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }) };
+  }
   // v54: rough methylphenidate in the body, textbook averages (not a blood
   // test). Half gone every 3 h. Ritalin: absorbed at 1.5 per hour. Concerta:
   // 22% right away, the other 78% released evenly from hour 1 to hour 9.
@@ -2884,11 +2905,17 @@
       const since = all.filter(e => e.timestamp >= wakeTs);
       const bzT = since.filter(e => e.type === 'benzo' && !e.missed);
       const atT = since.filter(e => e.type === 'sleepmed' && e.name === 'Atomoxetine' && e.taken);
+      const lastHtml = nm => {
+        const ts = lastTakenTs(all, nm, Date.now());
+        if (!ts) return `<span class="tdv no">Not yet</span>`;
+        const p = lastTakenParts(ts);
+        return `<span class="tdv no last"><small>Last ${p.day}</small> ${p.time}</span>`;
+      };
       const line = (nm, arr) => {
         const x = arr[arr.length - 1];
-        return `<div class="tdrow"><span class="tdn">${nm}</span>` + (x
+        return `<div class="tdrow${!x && lastTakenTs(all, nm, Date.now()) ? ' lt' : ''}"><span class="tdn">${nm}</span>` + (x
           ? `<span class="tdv ok">✓ ${x.mg ? fmtMg(x.mg) + ' mg' : 'Done'}</span>`
-          : `<span class="tdv no">Not yet</span>`) + `</div>`;
+          : lastHtml(nm)) + `</div>`;
       };
       lastBenzoEl.textContent = 'Today';
       benzoPeakEl.textContent = '';
@@ -6024,6 +6051,15 @@
     const smTaken = n => s.timeline.filter(e => e.type === 'sleepmed' && e.name === n && e.taken);
     const prepSess = smTaken('PrEP');
     const dAmSess = smTaken('Doxycycline AM'), dPmSess = smTaken('Doxycycline PM');
+    // v88: "No" becomes the last time it was taken, as of that day's end.
+    let allNow = [];
+    try { allNow = JSON.parse(localStorage.getItem(dataKey)) || []; } catch (e) {}
+    const noText = n => {
+      const ts = lastTakenTs(allNow, n, s.isOpen || s.endTs == null ? Date.now() : s.endTs);
+      if (!ts) return 'No';
+      const p = lastTakenParts(ts);
+      return `<small>Last ${p.day},</small> ${p.time}`;
+    };
     const doxyOn = s.startTs >= DOXY_FROM && s.startTs < DOXY_UNTIL;
     const doxyRow = (lbl, hit) => (hit.length || doxyOn)
       ? dlRow(lbl, hit.length ? '✓' : 'No', hit.length ? 'yes' : 'no') : '';
@@ -6031,14 +6067,14 @@
       dlRow('G', allow ? allow.text : `${fmtMl(s.totalDailyMl)} ml`, allow ? allow.level : ''),
       medMg > 0 ? dlRow('Methylphenidate', `${medMg} mg` + (medLeft === null ? '' : medLeft >= 0 ? ` <small>· ${mgNum(medLeft)} left</small>` : ` <small class="over">· ${mgNum(-medLeft)} over</small>`)
         + ((s.ritalinMg > 0 && s.concertaMg > 0) ? `<small> · R ${s.ritalinMg} / C ${s.concertaMg}</small>` : ''), medCls) : '',
-      dlRow('Clonazepam', clzSess.length ? `✓ ${clzSum} mg` + (clzSess.length > 1 ? ` <small>· ${clzSess.length} doses</small>` : '') : 'No', clzSess.length ? 'yes' : 'no'),
-      dlRow('Atomoxetine', atSess.length ? `✓${atSum ? ' ' + atSum + ' mg' : ''}` : 'No', atSess.length ? 'yes' : 'no'),
-      dlRow('Agomelatine', agSess.length ? `✓${agSum ? ' ' + agSum + ' mg' : ''}` : 'No', agSess.length ? 'yes' : 'no'),
+      dlRow('Clonazepam', clzSess.length ? `✓ ${clzSum} mg` + (clzSess.length > 1 ? ` <small>· ${clzSess.length} doses</small>` : '') : noText('Clonazepam'), clzSess.length ? 'yes' : 'no'),
+      dlRow('Atomoxetine', atSess.length ? `✓${atSum ? ' ' + atSum + ' mg' : ''}` : noText('Atomoxetine'), atSess.length ? 'yes' : 'no'),
+      dlRow('Agomelatine', agSess.length ? `✓${agSum ? ' ' + agSum + ' mg' : ''}` : noText('Agomelatine'), agSess.length ? 'yes' : 'no'),
       // v85: PrEP is a daily, so it shows from the day it started onwards.
       // The two doxycycline rows show on a day that logged one and on any
       // day inside the course, then take themselves off the card.
       (prepSess.length || s.startTs >= PREP_FROM)
-        ? dlRow('PrEP', prepSess.length ? '✓' : 'No', prepSess.length ? 'yes' : 'no') : '',
+        ? dlRow('PrEP', prepSess.length ? '✓' : noText('PrEP'), prepSess.length ? 'yes' : 'no') : '',
       doxyRow('Doxycycline AM', dAmSess),
       doxyRow('Doxycycline PM', dPmSess),
       s.nonStimCost > 0 ? dlRow('Non-stim cost', fmtPeso(s.nonStimCost)) : '',
